@@ -99,9 +99,9 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/home,icon_home", NO},
     {kRedditFilterSwipePosts, @"Swipe posts", @"Upvote, downvote or save from a feed",
      @"rpl3/swipeLeft,rpl3/upvote,icon_upvote", NO},
-    {kRedditFilterArchiveRestore, @"Show removed", @"Posts and comments, from an archive",
+    {kRedditFilterArchiveRestore, @"Show removed", @"Recover posts and comments",
      @"rpl3/history,rpl3/hide,icon_hide", NO},
-    {kRedditFilterArchiveProfiles, @"Profiles too", @"Hidden profiles and deleted posts",
+    {kRedditFilterArchiveProfiles, @"Profiles too", @"Show archived profile activity",
      @"rpl3/user,rpl3/hide,icon_hide", NO, kRedditFilterArchiveRestore},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
@@ -650,12 +650,10 @@ static NSString *RFFooterText(id settings, NSInteger section) {
              @"it. Results are cleared when Reddit closes or you turn off \"Diagnostics\".";
     case RFSectionAbout: return @"Based on original work by level3tjg and NicholasBly.";
     case RFSectionArchive:
-      return @"\"Show removed\" looks up removed and deleted posts and comments in Arctic Shift, a free public "
-             @"archive of Reddit, and sends it their IDs. It can only show what the archive saved before they were "
-             @"removed, and a post with removed comments can take a moment longer to open.\n\n\"Profiles too\" "
-             @"fills the profiles of people who hide their posts and comments with what the archive saved, and puts "
-             @"deleted and removed posts back on other profiles, newest first. It sends the archive the usernames "
-             @"of the profiles you open.";
+      return @"\"Show removed\" sends Arctic Shift the IDs of removed or deleted posts and comments you open. It "
+             @"shows the text if the archive saved it.\n\n\"Profiles too\" shows archived posts and comments on "
+             @"hidden profiles and restores archived posts on other profiles. It sends Arctic Shift the usernames of "
+             @"the profiles you open.";
     case RFSectionHome: return @"Reddit opens Home on the tab you last used. This opens it on Following every time.";
     case RFSectionPrivacy:
       return @"Reddit's share links (…/s/…) are tied to your account, so Reddit can link everyone who opens one back "
