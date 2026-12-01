@@ -1,0 +1,73 @@
+// ArchiveProfiles.h
+//
+// Hidden profiles: Reddit lets people hide their posts and comments from their profile. Their Posts tab
+// then only says they "keep their posts hidden", and their Comments tab is empty. With the switch on,
+// both tabs are filled from Arctic Shift, the archive Show removed uses (ArchiveRestore.h), with what
+// it saved of their posts and comments, newest first.
+
+#import <Foundation/Foundation.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The request's GraphQL variables, or nil.
+NSDictionary *RFArchiveRequestVariables(NSURLRequest *request);
+
+// YES when a profile's Posts answer (ProfileFeedSdui) is Reddit hiding them: just its "keeps their posts
+// hidden" banner.
+BOOL RFArchiveProfileIsHidden(NSData *data);
+
+// YES when a Comments answer (UserComments) lists none, as Reddit's answer for a hidden profile does.
+BOOL RFArchiveUserCommentsIsEmpty(NSData *data);
+
+// Remembers a hidden profile (from its Posts answer), so its Comments answer, which doesn't say, is
+// filled too. Names are compared ignoring case.
+void RFArchiveNoteHiddenProfile(NSString *username);
+BOOL RFArchiveIsHiddenProfile(NSString *username);
+
+// The cursor RedditFilter hands out for the next page of archived items (older than `before`, seconds
+// since 1970), and back. A cursor that isn't one of these gives 0.
+NSString *RFArchiveCursor(double before);
+double RFArchiveCursorTime(id cursor);
+
+// The created time (seconds since 1970) of the oldest of the archive's items, or 0.
+double RFArchiveOldestTime(NSArray<NSDictionary *> *items);
+
+// The community icon on the archive's post cards (the archive doesn't keep communities' own), as a URL
+// (a data: URL works). Cards need one: without it the app shows none of them. Set from Tweak.xm,
+// which can draw it.
+void RFArchiveSetCommunityIcon(NSString *url);
+
+// A Posts answer (ProfileFeedSdui) with the archive's posts as Reddit's post cards, after the banner
+// in Reddit's answer when there's one (nil for later pages). NSFW posts are left out when hideNSFW.
+// nextCursor is nil when there are no more. No cards without a community icon.
+NSData *RFArchiveProfilePostsAnswer(NSData *redditAnswer, NSArray<NSDictionary *> *posts, BOOL hideNSFW, NSString *nextCursor);
+
+// A Comments answer (UserComments) with the archive's comments. postTitles is {"t3_…": title} for the
+// posts they're on, where known.
+NSData *RFArchiveUserCommentsAnswer(NSArray<NSDictionary *> *comments, NSDictionary<NSString *, NSString *> *postTitles,
+                                    NSString *nextCursor);
+
+// Deleted posts on profiles: the posts on a page of a profile's Posts answer (ProfileFeedSdui) and
+// the span of time they cover, as {"posts": set of "t3_…", "oldest": seconds, "newest": seconds}. nil
+// without post cards.
+NSDictionary *RFArchiveProfilePageSpan(NSData *data);
+
+// The archived posts within that span that aren't on the page, as "t3_…". (Including ones the request
+// asked Reddit to leave out: RFArchiveGonePosts tells which are really gone.)
+NSArray<NSString *> *RFArchiveMissingProfilePosts(NSArray<NSDictionary *> *archived, NSSet<NSString *> *shown, double oldest, double newest);
+
+// Of those, the ones Reddit's details answer (FeedPostDetailsByIds) shows are gone: removed, or deleted
+// (no author). One missing from the answer counts only when the archive's copy (in archived) says it
+// was removed or deleted later. Anything else was left out for another reason (a filter, its author
+// hiding it, or Reddit not showing it here), so it isn't brought back. Nothing without an answer.
+NSSet<NSString *> *RFArchiveGonePosts(NSData *details, NSArray<NSString *> *candidates, NSArray<NSDictionary *> *archived);
+
+// The page with the archive's copies of those posts put back as post cards, each with a "Recovered"
+// tag, in date order. nil if nothing changed (or there's no community icon yet).
+NSData *RFArchiveProfileWithRecovered(NSData *data, NSArray<NSDictionary *> *posts, BOOL hideNSFW);
+
+#ifdef __cplusplus
+}
+#endif

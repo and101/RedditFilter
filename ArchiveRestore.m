@@ -21,7 +21,31 @@ static BOOL RFArchiveIsPlaceholder(NSString *text) {
 }
 
 static BOOL RFArchiveIsPost(NSDictionary *node) {
-  return [node[@"__typename"] isEqual:@"SubredditPost"] || [node[@"__typename"] isEqual:@"ProfilePost"];
+  return [node[@"__typename"] isEqual:@"SubredditPost"] || [node[@"__typename"] isEqual:@"ProfilePost"] ||
+         [node[@"__typename"] isEqual:@"DeletedSubredditPost"];
+}
+
+// A post its author deleted comes as a DeletedSubredditPost, with almost none of a post's fields, which
+// the app won't show. It can't be filled in, so in a list of posts (the details of a feed's posts) it's
+// left out when the archive has it, and the app keeps showing the card it already has.
+static BOOL RFArchiveDropDeletedPosts(id node, NSDictionary *archived) {
+  BOOL changed = NO;
+  if ([node isKindOfClass:NSMutableArray.class]) {
+    NSIndexSet *drop = [node indexesOfObjectsPassingTest:^BOOL(id item, NSUInteger index, BOOL *stop) {
+      NSString *name = [item isKindOfClass:NSDictionary.class] && [item[@"__typename"] isEqual:@"DeletedSubredditPost"] ? item[@"id"] : nil;
+      NSDictionary *copy = [name isKindOfClass:NSString.class] ? archived[name] : nil;
+      NSString *title = [copy isKindOfClass:NSDictionary.class] ? copy[@"title"] : nil;
+      return [title isKindOfClass:NSString.class] && title.length && ![title isEqualToString:@"[deleted by user]"];
+    }];
+    if (drop.count) {
+      [node removeObjectsAtIndexes:drop];
+      changed = YES;
+    }
+    for (id item in node) changed |= RFArchiveDropDeletedPosts(item, archived);
+  } else if ([node isKindOfClass:NSDictionary.class]) {
+    for (id value in [node allValues]) changed |= RFArchiveDropDeletedPosts(value, archived);
+  }
+  return changed;
 }
 
 // The post or comment's full name ("t1_abc", "t3_abc"), when it's one RedditFilter looks up: a comment
@@ -33,7 +57,9 @@ static NSString *RFArchiveMissingName(NSDictionary *node) {
   NSString *name = node[@"id"];
   if (![name isKindOfClass:NSString.class] || ![name hasPrefix:comment ? @"t1_" : @"t3_"] || name.length < 4) return nil;
   BOOL removed = [node[@"removedByCategory"] isKindOfClass:NSString.class] || (comment && [node[@"isRemoved"] isEqual:@YES]);
-  if (!comment) return removed ? name : nil; // its title is replaced too, so it's looked up even with text
+  // A post its author deleted comes without an author instead (and often "[deleted by user]" for its
+  // title). Its title is replaced too, so a post is looked up even when it has text.
+  if (!comment) return removed || ![node[@"authorInfo"] isKindOfClass:NSDictionary.class] ? name : nil;
   NSDictionary *content = node[@"content"];
   NSString *markdown = [content isKindOfClass:NSDictionary.class] ? content[@"markdown"] : nil;
   if (removed) return RFArchiveIsPlaceholder(markdown) ? name : nil;
@@ -473,8 +499,9 @@ NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *>
   if (!data.length || !archived.count) return nil;
   id json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
   if (!json) return nil;
-  __block BOOL changed = NO;
+  __block BOOL changed = RFArchiveDropDeletedPosts(json, archived);
   RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
+    if ([item[@"__typename"] isEqual:@"DeletedSubredditPost"]) return; // nothing to fill in
     NSString *name = RFArchiveMissingName(item);
     NSDictionary *copy = name ? archived[name] : nil;
     if (![copy isKindOfClass:NSDictionary.class]) return;
@@ -486,7 +513,7 @@ NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *>
       item[@"isRemoved"] = @NO;
     } else {
       NSString *title = copy[@"title"], *text = copy[@"selftext"];
-      if (![title isKindOfClass:NSString.class] || !title.length || [title hasPrefix:@"[ Removed"]) return;
+      if (![title isKindOfClass:NSString.class] || !title.length || [title hasPrefix:@"[ Removed"] || [title isEqualToString:@"[deleted by user]"]) return;
       item[@"title"] = RFUnescaped(title);
       // A link or image post keeps Reddit's (empty) text: only the label is added.
       item[@"content"] = RFArchiveContent(RFArchiveIsPlaceholder(text) ? @"" : RFUnescaped(text), label);
@@ -548,6 +575,12 @@ static void RFArchiveWait(NSHTTPURLResponse *response) {
 }
 
 // Asks the archive for one kind ("comments" or "posts") of full names, all with the same prefix.
+// Only a rate limit or a failing server makes it wait: not its 422 ("Timeout. Maybe slow down a bit"),
+// which it gives when it's busy.
+static BOOL RFArchiveShouldWait(NSHTTPURLResponse *http) {
+  return http.statusCode == 429 || http.statusCode >= 500;
+}
+
 static void RFArchiveLookUp(NSString *kind, NSArray<NSString *> *names, void (^done)(NSDictionary<NSString *, NSDictionary *> *found)) {
   NSString *prefix = [kind isEqualToString:@"posts"] ? @"t3_" : @"t1_";
   NSMutableArray *bare = [NSMutableArray array];
@@ -558,9 +591,9 @@ static void RFArchiveLookUp(NSString *kind, NSArray<NSString *> *names, void (^d
                      completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
                        NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
                        if (error || http.statusCode != 200) {
-                         // Rate limited or failing: leave it alone for a while. A timeout isn't the
-                         // archive's fault, so it's simply tried again next time.
-                         if (http) RFArchiveWait(http);
+                         // Rate limited or failing: leave it alone for a while. A timeout (ours, or
+                         // its "slow down" 422) is simply tried again next time.
+                         if (RFArchiveShouldWait(http)) RFArchiveWait(http);
                          return done(nil);
                        }
                        id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
@@ -615,4 +648,58 @@ void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary<
   dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
   dispatch_group_notify(group, queue, finish);
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFArchiveDeadline * NSEC_PER_SEC)), queue, finish);
+}
+
+#pragma mark - A user's posts and comments
+
+// One page of the user's archived posts or comments, newest first. The archive asks for searches to
+// come one at a time, so they wait for each other here.
+static void RFArchiveSearchOnce(NSURL *url, void (^done)(NSArray *items, NSInteger status)) {
+  [[RFArchiveSession() dataTaskWithURL:url
+                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                       NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
+                       id json = http.statusCode == 200 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+                       NSArray *items = [json isKindOfClass:NSDictionary.class] && [json[@"data"] isKindOfClass:NSArray.class] ? json[@"data"] : nil;
+                       if (RFArchiveShouldWait(http)) RFArchiveWait(http);
+                       done(items, error ? 0 : http.statusCode);
+                     }] resume];
+}
+
+void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit,
+                            void (^completion)(NSArray<NSDictionary *> *items)) {
+  static dispatch_queue_t searches;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ searches = dispatch_queue_create("RedditFilter.ArchiveSearches", DISPATCH_QUEUE_SERIAL); });
+  if (!username.length || RFArchiveWaiting()) return completion(nil);
+  NSURLComponents *components = [NSURLComponents componentsWithString:[kRFArchiveURL stringByAppendingFormat:@"%@/search", kind]];
+  NSMutableArray *query = [@[
+    [NSURLQueryItem queryItemWithName:@"author" value:username],
+    [NSURLQueryItem queryItemWithName:@"limit" value:[NSString stringWithFormat:@"%lu", (unsigned long)limit]],
+    [NSURLQueryItem queryItemWithName:@"sort" value:@"desc"],
+  ] mutableCopy];
+  if (before > 0) [query addObject:[NSURLQueryItem queryItemWithName:@"before" value:[NSString stringWithFormat:@"%.0f", before]]];
+  if (after > 0) [query addObject:[NSURLQueryItem queryItemWithName:@"after" value:[NSString stringWithFormat:@"%.0f", after]]];
+  components.queryItems = query;
+  NSURL *url = components.URL;
+  if (!url) return completion(nil);
+  dispatch_async(searches, ^{
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    __block NSArray *result = nil;
+    RFArchiveSearchOnce(url, ^(NSArray *items, NSInteger status) {
+      if (items || status != 422) {
+        result = items;
+        dispatch_semaphore_signal(finished);
+        return;
+      }
+      // Busy: once more, a moment later.
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        RFArchiveSearchOnce(url, ^(NSArray *retried, NSInteger retriedStatus) {
+          result = retried;
+          dispatch_semaphore_signal(finished);
+        });
+      });
+    });
+    dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)));
+    completion(result);
+  });
 }

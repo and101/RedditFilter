@@ -33,6 +33,12 @@ NSString *RFArchiveRichText(NSString *markdown, NSString *label);
 // Waits out the archive's rate limit rather than asking again.
 void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary<NSString *, NSDictionary *> *found));
 
+// One page (up to limit) of a user's archived posts or comments (kind "posts" or "comments"), newest
+// first, between the given times (seconds since 1970; 0 for no limit). nil when the archive couldn't be
+// asked. Searches run one at a time, as the archive asks.
+void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit,
+                            void (^completion)(NSArray<NSDictionary *> *items));
+
 #ifdef __cplusplus
 }
 #endif

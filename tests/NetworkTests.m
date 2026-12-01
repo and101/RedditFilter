@@ -35,6 +35,23 @@ NSArray<NSString *> *RFArchiveMissingNames(NSData *data) { return @[]; }
 NSData *RFArchiveRestored(NSData *data, NSDictionary *archived) { return nil; }
 void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary *found)) { completion(@{}); }
 void RFArchiveSetBadgeIcon(NSString *url) {}
+void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit, void (^completion)(NSArray *items)) { completion(nil); }
+// Hidden profiles fill profiles from the archive (ArchiveProfiles.m), which isn't part of this test.
+NSDictionary *RFArchiveRequestVariables(NSURLRequest *request) { return nil; }
+BOOL RFArchiveProfileIsHidden(NSData *data) { return NO; }
+BOOL RFArchiveUserCommentsIsEmpty(NSData *data) { return NO; }
+void RFArchiveNoteHiddenProfile(NSString *username) {}
+BOOL RFArchiveIsHiddenProfile(NSString *username) { return NO; }
+NSString *RFArchiveCursor(double before) { return nil; }
+double RFArchiveCursorTime(id cursor) { return 0; }
+double RFArchiveOldestTime(NSArray *items) { return 0; }
+void RFArchiveSetCommunityIcon(NSString *url) {}
+NSData *RFArchiveProfilePostsAnswer(NSData *redditAnswer, NSArray *posts, BOOL hideNSFW, NSString *nextCursor) { return nil; }
+NSData *RFArchiveUserCommentsAnswer(NSArray *comments, NSDictionary *postTitles, NSString *nextCursor) { return nil; }
+NSDictionary *RFArchiveProfilePageSpan(NSData *data) { return nil; }
+NSArray *RFArchiveMissingProfilePosts(NSArray *archived, NSSet *shown, double oldest, double newest) { return @[]; }
+NSSet *RFArchiveGonePosts(NSData *details, NSArray *candidates, NSArray *archived) { return [NSSet set]; }
+NSData *RFArchiveProfileWithRecovered(NSData *data, NSArray *posts, BOOL hideNSFW) { return nil; }
 
 // Browser login lives in LoginHelper.x, which isn't part of this test.
 NSString *RFPendingWebSession(void) { return nil; }

@@ -134,6 +134,18 @@ redditHandleInfo
 SubredditPost
 authorCommunityBadge
 AchievementBadge
+# Hidden profiles (ArchiveProfiles.m): the hidden-profile banner, the Comments tab, and the post card cells built
+UserComments
+redditorInfoByName
+ProfilesNoContentBannerUnit
+POST_VISITOR_FILTERED
+profileNoContentType
+MetadataCell
+PreviewTextCell
+# ...and deleted posts on profiles: the "Recovered" tag on cards, and how Reddit marks a deleted post
+FlairCell
+DeletedSubredditPost
+postsInfoByIds
 
 [legacy]
 # Before Reddit 2026.46

@@ -1,0 +1,160 @@
+// Run with ./tests/run.sh
+//
+// Hidden profiles (ArchiveProfiles.m): telling a hidden profile from its answers, and turning the
+// archive's posts and comments into Reddit's post cards and comments, shaped like Reddit's answers.
+#import <Foundation/Foundation.h>
+#import "ArchiveProfiles.h"
+
+static void Check(BOOL condition, NSString *message) {
+  if (!condition) {
+    NSLog(@"FAIL: %@", message);
+    exit(1);
+  }
+}
+
+static NSData *JSON(id object) { return [NSJSONSerialization dataWithJSONObject:object options:0 error:NULL]; }
+static id Parse(NSData *data) { return [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]; }
+
+static NSDictionary *ProfileAnswer(NSArray *nodes) {
+  NSMutableArray *edges = [NSMutableArray array];
+  for (NSDictionary *node in nodes) [edges addObject:@{@"__typename" : @"FeedElementEdge", @"node" : node}];
+  return @{@"data" : @{@"profileFeed" : @{@"elements" : @{@"edges" : edges}}}};
+}
+
+static NSArray *RFProfileEdgesForTest(NSData *data) { return Parse(data)[@"data"][@"profileFeed"][@"elements"][@"edges"]; }
+
+static NSString *Base64(NSString *text) { return [[text dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0]; }
+
+int main(void) {
+  @autoreleasepool {
+    NSDictionary *banner = @{@"__typename" : @"ProfilesNoContentBannerUnit", @"profileNoContentType" : @"POST_VISITOR_FILTERED", @"userName" : @"someone"};
+    NSData *hidden = JSON(ProfileAnswer(@[ banner ]));
+
+    // Telling hidden profiles apart
+    Check(RFArchiveProfileIsHidden(hidden), @"Find a hidden profile from its banner");
+    NSMutableDictionary *noPosts = [banner mutableCopy];
+    noPosts[@"profileNoContentType"] = @"POST_EMPTY";
+    Check(!RFArchiveProfileIsHidden(JSON(ProfileAnswer(@[ noPosts ]))), @"Leave a profile with no posts alone");
+    Check(!RFArchiveProfileIsHidden(JSON(ProfileAnswer(@[ banner, @{@"__typename" : @"CellGroup"} ]))), @"Leave a profile with posts alone");
+    Check(!RFArchiveProfileIsHidden(nil) && !RFArchiveProfileIsHidden([@"x" dataUsingEncoding:NSUTF8StringEncoding]), @"Leave broken answers alone");
+    NSData *noComments = JSON(@{@"data" : @{@"redditorInfoByName" : @{@"comments" : @{@"edges" : @[]}}}});
+    Check(RFArchiveUserCommentsIsEmpty(noComments), @"See an empty Comments answer");
+    Check(!RFArchiveUserCommentsIsEmpty(JSON(@{@"data" : @{@"redditorInfoByName" : @{@"comments" : @{@"edges" : @[ @{} ]}}}})),
+          @"See a Comments answer with comments");
+    RFArchiveNoteHiddenProfile(@"Someone");
+    Check(RFArchiveIsHiddenProfile(@"someone") && !RFArchiveIsHiddenProfile(@"other"), @"Remember hidden profiles, ignoring case");
+
+    // Cursors
+    Check(RFArchiveCursorTime(RFArchiveCursor(1700000000)) == 1700000000, @"Read back the archive's own cursor");
+    Check(RFArchiveCursorTime(@"dDNfMnhiaHFj") == 0 && RFArchiveCursorTime(nil) == 0 && RFArchiveCursor(0) == nil,
+          @"Tell Reddit's cursors from the archive's");
+    Check(RFArchiveOldestTime(@[ @{@"created_utc" : @300}, @{@"created_utc" : @100}, @{} ]) == 100, @"Find the oldest item");
+
+    // Post cards
+    NSArray *posts = @[
+      @{@"id" : @"abc", @"title" : @"Fish &amp; chips", @"selftext" : @"Some\ntext", @"subreddit" : @"food", @"subreddit_id" : @"t5_f",
+        @"author" : @"someone", @"created_utc" : @1700000000, @"score" : @12, @"num_comments" : @3},
+      @{@"id" : @"lnk", @"title" : @"A link", @"selftext" : @"", @"subreddit" : @"pics", @"created_utc" : @1690000000},
+      @{@"id" : @"adult", @"title" : @"NSFW", @"over_18" : @YES, @"subreddit" : @"x", @"created_utc" : @1680000000},
+    ];
+    Check([Parse(RFArchiveProfilePostsAnswer(hidden, posts, NO, nil))[@"data"][@"profileFeed"][@"elements"][@"edges"] count] == 1,
+          @"Make no cards without a community icon (the app would show none)");
+    RFArchiveSetCommunityIcon(@"data:image/png;base64,AAAA");
+    NSDictionary *answer = Parse(RFArchiveProfilePostsAnswer(hidden, posts, YES, RFArchiveCursor(1680000000)));
+    NSDictionary *elements = answer[@"data"][@"profileFeed"][@"elements"];
+    NSArray *edges = elements[@"edges"];
+    Check(edges.count == 3 && [edges[0][@"node"] isEqual:banner], @"Keep Reddit's banner first, and leave NSFW posts out when hidden");
+    Check([elements[@"pageInfo"][@"hasNextPage"] isEqual:@YES] && [elements[@"pageInfo"][@"endCursor"] isEqual:@"RedditFilterArchive:1680000000"] &&
+              elements[@"prefetchContext"] == NSNull.null,
+          @"Say there's a next page, with the archive's cursor");
+    Check(strcmp([elements[@"pageInfo"][@"hasNextPage"] objCType], @YES.objCType) == 0, @"Send hasNextPage as true, not 1");
+    NSDictionary *card = edges[1][@"node"];
+    Check([card[@"__typename"] isEqual:@"CellGroup"] && [card[@"groupId"] isEqual:@"t3_abc"] && [card[@"id"] isEqual:Base64(@"t3_abc")],
+          @"Make a post card for the post");
+    NSArray *kinds = [card[@"cells"] valueForKey:@"__typename"];
+    Check([kinds isEqual:(@[ @"MetadataCell", @"TitleCell", @"FlairCell", @"PreviewTextCell", @"ActionCell", @"MarginCell" ])],
+          [NSString stringWithFormat:@"Give a text post a text post's cells, with the tag: %@", kinds]);
+    Check([card[@"cells"][2][@"flair"][@"text"] isEqual:@"Recovered"] && [card[@"cells"][2][@"id"] isEqual:Base64(@"FlairCell-t3_abc")],
+          @"Tag archived posts \"Recovered\"");
+    NSDictionary *metadata = card[@"cells"][0];
+    Check([metadata[@"id"] isEqual:Base64(@"MetadataCell-t3_abc")] && [metadata[@"detailsString"] isEqual:@"r/food"] &&
+              [metadata[@"authorName"] isEqual:@"u/someone"] && [metadata[@"iconPath"] isEqual:@"data:image/png;base64,AAAA"] &&
+              [metadata[@"createdAt"] isEqual:@"2023-11-14T22:13:20.000000+0000"],
+          [NSString stringWithFormat:@"Fill the card's top line as Reddit does: %@", metadata]);
+    Check([card[@"cells"][1][@"title"] isEqual:@"Fish & chips"] && [card[@"cells"][3][@"text"] isEqual:@"Some text"] &&
+              [card[@"cells"][4][@"score"] isEqual:@12] && [card[@"cells"][4][@"commentCount"] isEqual:@3],
+          @"Fill the title, preview, score and comment count");
+    Check([[edges[2][@"node"][@"cells"] valueForKey:@"__typename"] isEqual:(@[ @"MetadataCell", @"TitleCell", @"FlairCell", @"ActionCell", @"MarginCell" ])],
+          @"Give a post without text no preview");
+    NSDictionary *later = Parse(RFArchiveProfilePostsAnswer(nil, posts, NO, nil))[@"data"][@"profileFeed"][@"elements"];
+    Check([later[@"edges"] count] == 3 && [later[@"pageInfo"][@"hasNextPage"] isEqual:@NO] && later[@"pageInfo"][@"endCursor"] == NSNull.null,
+          @"Make a later page without a banner, and end the list");
+
+    // Comments
+    NSArray *comments = @[
+      @{@"id" : @"c1", @"body" : @"Hello **there**", @"link_id" : @"t3_abc", @"parent_id" : @"t1_p", @"subreddit" : @"food",
+        @"subreddit_id" : @"t5_f", @"author" : @"someone", @"author_fullname" : @"t2_s", @"permalink" : @"/r/food/comments/abc/x/c1/",
+        @"created_utc" : @1700000000, @"score" : @4},
+      @{@"id" : @"c2", @"body" : @"[deleted]", @"link_id" : @"t3_abc"},
+      @{@"id" : @"c3", @"body" : @"Top level", @"link_id" : @"t3_zzz", @"parent_id" : @"t3_zzz", @"subreddit" : @"pics"},
+    ];
+    NSDictionary *commentsAnswer = Parse(RFArchiveUserCommentsAnswer(comments, @{@"t3_abc" : @"Fish &amp; chips"}, nil));
+    NSArray *commentEdges = commentsAnswer[@"data"][@"redditorInfoByName"][@"comments"][@"edges"];
+    Check(commentEdges.count == 2, @"List the comments, without ones the archive only has deleted");
+    NSDictionary *comment = commentEdges[0][@"node"];
+    Check([comment[@"id"] isEqual:@"t1_c1"] && [comment[@"content"][@"markdown"] isEqual:@"*Recovered \u00b7*\n\nHello **there**"] &&
+              [comment[@"postInfo"][@"title"] isEqual:@"Fish & chips"] && [comment[@"postInfo"][@"subreddit"][@"prefixedName"] isEqual:@"r/food"] &&
+              [comment[@"parent"] isEqual:(@{@"__typename" : @"Comment", @"id" : @"t1_p"})] && [comment[@"score"] isEqual:@4],
+          [NSString stringWithFormat:@"Fill a comment as Reddit's Comments tab does: %@", comment]);
+    Check([comment[@"content"][@"richtext"] containsString:@"\"f\":[[1,6,5]]"] && [comment[@"content"][@"richtext"] hasPrefix:@"{\"document\":[{\"e\":\"par\",\"c\":[{\"e\":\"text\",\"t\":\"Recovered"],
+          [NSString stringWithFormat:@"Give the comment rich text, after a Recovered label: %@", comment[@"content"][@"richtext"]]);
+    Check(comment[@"authorFlair"] == NSNull.null, @"Give comments no flair (the Comments tab drops comments with it)");
+    Check([commentEdges[1][@"node"][@"parent"][@"__typename"] isEqual:@"SubredditPost"] &&
+              [commentEdges[1][@"node"][@"postInfo"][@"title"] isEqual:@""],
+          @"Point a top-level comment at its post, with an empty title when it isn't known");
+    Check([commentsAnswer[@"data"][@"redditorInfoByName"][@"comments"][@"pageInfo"][@"hasNextPage"] isEqual:@NO], @"End the comments list");
+
+    // Deleted posts on a public profile
+    NSDictionary *(^liveCard)(NSString *, NSString *) = ^NSDictionary *(NSString *name, NSString *createdAt) {
+      return @{@"__typename" : @"CellGroup", @"groupId" : name,
+               @"cells" : @[ @{@"__typename" : @"MetadataCell", @"createdAt" : createdAt} ]};
+    };
+    NSData *page = JSON(ProfileAnswer(@[ liveCard(@"t3_new", @"2023-11-20T00:00:00.000000+0000"),
+                                         @{@"__typename" : @"SomethingElse"},
+                                         liveCard(@"t3_old", @"2023-11-10T00:00:00.000000+0000") ]));
+    NSDictionary *span = RFArchiveProfilePageSpan(page);
+    Check([span[@"posts"] isEqual:([NSSet setWithArray:@[ @"t3_new", @"t3_old" ]])] && [span[@"oldest"] isEqual:@1699574400] &&
+              [span[@"newest"] isEqual:@1700438400],
+          [NSString stringWithFormat:@"Read a page's posts and the time they span: %@", span]);
+    Check(RFArchiveProfilePageSpan(hidden) == nil, @"See no span on a page without posts");
+    NSArray *archived = @[
+      @{@"id" : @"newer", @"title" : @"Newer than the page", @"created_utc" : @1700500000, @"subreddit" : @"a"},
+      @{@"id" : @"new", @"title" : @"On the page", @"created_utc" : @1700438400},
+      @{@"id" : @"between", @"title" : @"Between", @"created_utc" : @1700000000, @"subreddit" : @"a",
+        @"_meta" : @{@"removal_type" : @"moderator"}},
+      @{@"id" : @"older", @"title" : @"Older than the page", @"created_utc" : @1600000000},
+    ];
+    Check([RFArchiveMissingProfilePosts(archived, span[@"posts"], 1699574400, 0) isEqual:(@[ @"t3_newer", @"t3_between" ])],
+          @"On the first page, look for missing posts up to now");
+    Check([RFArchiveMissingProfilePosts(archived, span[@"posts"], 1699574400, 1700438400) isEqual:(@[ @"t3_between" ])],
+          @"On a later page, only within the page's span");
+    NSArray *candidates = @[ @"t3_removed", @"t3_deleted", @"t3_live", @"t3_between", @"t3_nsfw" ];
+    NSData *details = JSON(@{@"data" : @{@"postsInfoByIds" : @[
+      @{@"id" : @"t3_removed", @"removedByCategory" : @"MODERATOR", @"authorInfo" : @{}},
+      @{@"id" : @"t3_deleted", @"authorInfo" : NSNull.null},
+      @{@"id" : @"t3_live", @"authorInfo" : @{}},
+      @{@"id" : @"t3_unasked", @"removedByCategory" : @"MODERATOR"},
+    ]}});
+    NSSet *gone = RFArchiveGonePosts(details, candidates, archived);
+    Check([gone isEqual:([NSSet setWithArray:@[ @"t3_removed", @"t3_deleted", @"t3_between" ]])],
+          [NSString stringWithFormat:@"Count removed, deleted and archive-marked posts as gone, not live or unknown ones: %@", gone]);
+    Check(RFArchiveGonePosts(nil, candidates, archived).count == 0, @"Count nothing as gone without an answer");
+    NSData *withRecovered = RFArchiveProfileWithRecovered(page, @[ archived[0], archived[2] ], NO);
+    NSArray *order = [RFProfileEdgesForTest(withRecovered) valueForKeyPath:@"node.groupId"];
+    Check([order isEqual:(@[ @"t3_newer", @"t3_new", NSNull.null, @"t3_between", @"t3_old" ])],
+          [NSString stringWithFormat:@"Put recovered posts back in date order: %@", order]);
+
+    NSLog(@"ArchiveProfiles tests passed");
+  }
+  return 0;
+}

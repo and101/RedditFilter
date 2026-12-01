@@ -40,7 +40,7 @@ int main(void) {
       @"authorInfo" : someone
     };
     NSDictionary *answer = @{@"data" : @{@"postInfoById" : @{
-      @"__typename" : @"SubredditPost", @"id" : @"t3_live", @"title" : @"Fine", @"removedByCategory" : NSNull.null,
+      @"__typename" : @"SubredditPost", @"id" : @"t3_live", @"title" : @"Fine", @"removedByCategory" : NSNull.null, @"authorInfo" : someone,
       @"commentForest" : @{@"trees" : @[
         @{@"node" : RedditComment(@"t1_removed", nil, @"MODERATOR", YES, nil)},
         @{@"node" : RedditComment(@"t1_deleted", Content(@"[deleted]"), @"DELETED", NO, nil)},
@@ -109,6 +109,24 @@ int main(void) {
           @"Keep a post's own tag, with the badge by its author instead");
     Check(RFArchiveRestored(data, @{}) == nil && RFArchiveRestored(data, @{@"t1_deleted" : archived[@"t1_deleted"]}) == nil,
           @"Leave the answer alone when the archive has nothing to add");
+
+    // A post its author deleted: no author (and "[deleted by user]"), restored from the archive. In a list of
+    // posts, the DeletedSubredditPost Reddit sends for one is left out, so the app keeps its card.
+    NSDictionary *authorless = @{@"__typename" : @"SubredditPost", @"id" : @"t3_gone", @"title" : @"[deleted by user]",
+                                 @"content" : @{@"markdown" : @""}, @"authorInfo" : NSNull.null, @"removedByCategory" : NSNull.null};
+    NSDictionary *deletedStub = @{@"__typename" : @"DeletedSubredditPost", @"id" : @"t3_stub", @"title" : @"[deleted by user]"};
+    NSDictionary *unknownStub = @{@"__typename" : @"DeletedSubredditPost", @"id" : @"t3_unknown", @"title" : @"[deleted by user]"};
+    NSData *details = JSON(@{@"data" : @{@"postsInfoByIds" : @[ authorless, deletedStub, unknownStub, @{@"__typename" : @"SubredditPost", @"id" : @"t3_ok", @"title" : @"Fine", @"authorInfo" : someone} ]}});
+    Check([RFArchiveMissingNames(details) isEqual:(@[ @"t3_gone", @"t3_stub", @"t3_unknown" ])], @"Find posts their authors deleted");
+    NSDictionary *deletedCopies = @{
+      @"t3_gone" : @{@"id" : @"gone", @"title" : @"Real title", @"selftext" : @"Text", @"author" : @"poster", @"author_fullname" : @"t2_p"},
+      @"t3_stub" : @{@"id" : @"stub", @"title" : @"Stub title", @"selftext" : @""},
+    };
+    NSArray *restoredDetails = Parse(RFArchiveRestored(details, deletedCopies))[@"data"][@"postsInfoByIds"];
+    Check([[restoredDetails valueForKey:@"id"] isEqual:(@[ @"t3_gone", @"t3_unknown", @"t3_ok" ])],
+          [NSString stringWithFormat:@"Leave out deleted stubs the archive has, and keep the rest: %@", [restoredDetails valueForKey:@"id"]]);
+    Check([restoredDetails[0][@"title"] isEqual:@"Real title"] && [restoredDetails[0][@"authorInfo"][@"id"] isEqual:@"t2_p"],
+          @"Give a post its author deleted its title and author back");
 
     // With an icon, both get the badge with an icon by the name instead.
     RFArchiveSetBadgeIcon(@"data:image/png;base64,AAAA");

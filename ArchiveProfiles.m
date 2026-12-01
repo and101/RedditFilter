@@ -1,0 +1,458 @@
+// ArchiveProfiles.m
+//
+// See ArchiveProfiles.h. The archive's copies (Reddit's old JSON) are turned into the shapes Reddit's
+// app reads: post cards (CellGroup) for the Posts tab and Comment nodes for the Comments tab, copied
+// field for field from Reddit's own answers, since one missing field can stop a whole page showing.
+
+#import "ArchiveProfiles.h"
+#import "ArchiveRestore.h"
+
+static NSString *const kRFArchiveCursorPrefix = @"RedditFilterArchive:";
+
+NSDictionary *RFArchiveRequestVariables(NSURLRequest *request) {
+  if (!request.HTTPBody.length) return nil;
+  id body = [NSJSONSerialization JSONObjectWithData:request.HTTPBody options:0 error:NULL];
+  id variables = [body isKindOfClass:NSDictionary.class] ? body[@"variables"] : nil;
+  return [variables isKindOfClass:NSDictionary.class] ? variables : nil;
+}
+
+BOOL RFArchiveProfileIsHidden(NSData *data) {
+  if (!data.length) return NO;
+  id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+  id feed = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+  feed = [feed isKindOfClass:NSDictionary.class] ? feed[@"profileFeed"] : nil;
+  feed = [feed isKindOfClass:NSDictionary.class] ? feed[@"elements"] : nil;
+  NSArray *edges = [feed isKindOfClass:NSDictionary.class] ? feed[@"edges"] : nil;
+  if (![edges isKindOfClass:NSArray.class] || edges.count != 1) return NO;
+  NSDictionary *node = [edges.firstObject isKindOfClass:NSDictionary.class] ? edges.firstObject[@"node"] : nil;
+  return [node isKindOfClass:NSDictionary.class] && [node[@"__typename"] isEqual:@"ProfilesNoContentBannerUnit"] &&
+         [node[@"profileNoContentType"] isEqual:@"POST_VISITOR_FILTERED"];
+}
+
+BOOL RFArchiveUserCommentsIsEmpty(NSData *data) {
+  if (!data.length) return NO;
+  id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+  id comments = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+  comments = [comments isKindOfClass:NSDictionary.class] ? comments[@"redditorInfoByName"] : nil;
+  comments = [comments isKindOfClass:NSDictionary.class] ? comments[@"comments"] : nil;
+  NSArray *edges = [comments isKindOfClass:NSDictionary.class] ? comments[@"edges"] : nil;
+  return [edges isKindOfClass:NSArray.class] && edges.count == 0;
+}
+
+#pragma mark - Hidden profiles seen
+
+static NSMutableSet<NSString *> *RFArchiveHiddenProfiles(void) {
+  static NSMutableSet *profiles;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ profiles = [NSMutableSet set]; });
+  return profiles;
+}
+
+void RFArchiveNoteHiddenProfile(NSString *username) {
+  if (![username isKindOfClass:NSString.class] || !username.length) return;
+  @synchronized(RFArchiveHiddenProfiles()) {
+    [RFArchiveHiddenProfiles() addObject:username.lowercaseString];
+  }
+}
+
+BOOL RFArchiveIsHiddenProfile(NSString *username) {
+  if (![username isKindOfClass:NSString.class] || !username.length) return NO;
+  @synchronized(RFArchiveHiddenProfiles()) {
+    return [RFArchiveHiddenProfiles() containsObject:username.lowercaseString];
+  }
+}
+
+#pragma mark - Cursors
+
+NSString *RFArchiveCursor(double before) {
+  return before > 0 ? [kRFArchiveCursorPrefix stringByAppendingFormat:@"%.0f", before] : nil;
+}
+
+double RFArchiveCursorTime(id cursor) {
+  if (![cursor isKindOfClass:NSString.class] || ![cursor hasPrefix:kRFArchiveCursorPrefix]) return 0;
+  return [[cursor substringFromIndex:kRFArchiveCursorPrefix.length] doubleValue];
+}
+
+double RFArchiveOldestTime(NSArray<NSDictionary *> *items) {
+  double oldest = 0;
+  for (NSDictionary *item in items) {
+    double created = [item isKindOfClass:NSDictionary.class] && [item[@"created_utc"] respondsToSelector:@selector(doubleValue)]
+                         ? [item[@"created_utc"] doubleValue]
+                         : 0;
+    if (created > 0 && (oldest == 0 || created < oldest)) oldest = created;
+  }
+  return oldest;
+}
+
+#pragma mark - Building Reddit's shapes
+
+static NSString *gRFCommunityIcon;
+
+void RFArchiveSetCommunityIcon(NSString *url) {
+  @synchronized(RFArchiveHiddenProfiles()) {
+    gRFCommunityIcon = [url copy];
+  }
+}
+
+static NSString *RFCommunityIcon(void) {
+  @synchronized(RFArchiveHiddenProfiles()) {
+    return gRFCommunityIcon;
+  }
+}
+
+static NSString *RFString(id value) { return [value isKindOfClass:NSString.class] ? value : nil; }
+
+static NSNumber *RFNumber(id value) { return [value isKindOfClass:NSNumber.class] ? value : @0; }
+
+static NSString *RFUnescape(NSString *text) {
+  return [[[text stringByReplacingOccurrencesOfString:@"&lt;" withString:@"<"] stringByReplacingOccurrencesOfString:@"&gt;" withString:@">"]
+      stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+}
+
+static NSString *RFBase64(NSString *text) {
+  return [[text dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0];
+}
+
+// Reddit's time format, "2026-11-29T17:16:45.001000+0000".
+static NSString *RFDate(id createdUTC) {
+  static NSDateFormatter *formatter;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    formatter.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss.SSSSSSZ";
+  });
+  double seconds = [createdUTC respondsToSelector:@selector(doubleValue)] ? [createdUTC doubleValue] : 0;
+  @synchronized(formatter) {
+    return [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:seconds]];
+  }
+}
+
+static BOOL RFIsPlaceholder(NSString *text) {
+  NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  return !trimmed.length || [trimmed isEqualToString:@"[deleted]"] || [trimmed isEqualToString:@"[removed]"];
+}
+
+// A post card, with the cells of a text post's card in a profile.
+static NSDictionary *RFPostCard(NSDictionary *post, NSString *icon) {
+  NSString *identifier = RFString(post[@"id"]);
+  NSString *title = RFString(post[@"title"]);
+  NSString *subreddit = RFString(post[@"subreddit"]) ?: @"";
+  if (!identifier.length || !title.length) return nil;
+  NSString *name = [@"t3_" stringByAppendingString:identifier];
+  NSString *(^cellId)(NSString *) = ^NSString *(NSString *kind) {
+    return RFBase64([NSString stringWithFormat:@"%@-%@", kind, name]);
+  };
+  NSMutableArray *cells = [NSMutableArray array];
+  [cells addObject:@{
+    @"__typename" : @"MetadataCell",
+    @"authorName" : [@"u/" stringByAppendingString:RFString(post[@"author"]) ?: @"[deleted]"],
+    @"color" : @{@"__typename" : @"CustomCellColor", @"rgbaColor" : @"#0079D3FF"},
+    @"createdAt" : RFDate(post[@"created_utc"]),
+    @"detailsLink" : subreddit,
+    @"detailsString" : [@"r/" stringByAppendingString:subreddit],
+    @"iconPath" : icon,
+    @"iconShape" : @"ROUND",
+    @"id" : cellId(@"MetadataCell"),
+    @"isBrandAffiliate" : @NO,
+    @"isJoinButtonShown" : @NO,
+    @"isOverflowButtonHidden" : @NO,
+    @"isRecommended" : @NO,
+    @"joinSubredditId" : RFString(post[@"subreddit_id"]) ?: (id)NSNull.null,
+    @"mediaDomain" : NSNull.null,
+    @"mediaPath" : NSNull.null,
+    @"statusIndicators" : @[],
+  }];
+  [cells addObject:@{@"__typename" : @"TitleCell", @"id" : cellId(@"TitleCell"), @"isVisited" : @NO, @"title" : RFUnescape(title)}];
+  // The "Recovered" tag, as a post flair under the title.
+  NSString *badge = @"[{\"e\":\"text\",\"t\":\"Recovered\"}]";
+  [cells addObject:@{
+    @"__typename" : @"FlairCell",
+    @"flair" : @{
+      @"__typename" : @"PostFlair",
+      @"richtext" : badge,
+      @"template" : @{@"__typename" : @"FlairTemplate", @"backgroundColor" : @"#D93A00", @"textColor" : @"LIGHT", @"type" : @"richtext"},
+      @"text" : @"Recovered",
+      @"textColor" : @"LIGHT",
+      @"type" : @"richtext",
+    },
+    @"id" : cellId(@"FlairCell"),
+  }];
+  NSString *text = RFString(post[@"selftext"]);
+  if (text && !RFIsPlaceholder(text)) {
+    NSString *preview = [RFUnescape(text) stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    if (preview.length > 300) preview = [preview substringToIndex:300];
+    [cells addObject:@{@"__typename" : @"PreviewTextCell", @"id" : cellId(@"PreviewTextCell"), @"isRead" : @NO,
+                       @"numberOfLines" : @3, @"text" : preview}];
+  }
+  [cells addObject:@{
+    @"__typename" : @"ActionCell",
+    @"commentCount" : RFNumber(post[@"num_comments"]),
+    @"id" : cellId(@"ActionCell"),
+    @"isCrosspostable" : @NO,
+    @"isInteractionDisabled" : @NO,
+    @"isModeratable" : @NO,
+    @"isScoreHidden" : @NO,
+    @"isTranslatable" : @NO,
+    @"isTranslated" : @NO,
+    @"repostCount" : NSNull.null,
+    @"score" : RFNumber(post[@"score"]),
+    @"shareCount" : @0,
+    @"shareImagePath" : NSNull.null,
+    @"translatedLanguage" : NSNull.null,
+    @"voteState" : @"NONE",
+  }];
+  [cells addObject:@{@"__typename" : @"MarginCell", @"color" : @{@"__typename" : @"NativeCellColor", @"name" : @"CANVAS"},
+                     @"height" : @8, @"id" : cellId(@"MarginCell")}];
+  return @{
+    @"__typename" : @"FeedElementEdge",
+    @"node" : @{@"__typename" : @"CellGroup", @"adPayload" : NSNull.null, @"aiDisclosure" : NSNull.null, @"cells" : cells,
+                @"groupId" : name, @"id" : RFBase64(name), @"recommendationContext" : NSNull.null},
+  };
+}
+
+static NSDictionary *RFPageInfo(NSString *nextCursor) {
+  return @{@"__typename" : @"PageInfo", @"endCursor" : nextCursor ?: (id)NSNull.null, @"hasNextPage" : nextCursor ? @YES : @NO};
+}
+
+NSData *RFArchiveProfilePostsAnswer(NSData *redditAnswer, NSArray<NSDictionary *> *posts, BOOL hideNSFW, NSString *nextCursor) {
+  NSMutableArray *edges = [NSMutableArray array];
+  // Reddit's banner first: it says why the posts come from the archive.
+  id reddit = redditAnswer.length ? [NSJSONSerialization JSONObjectWithData:redditAnswer options:0 error:NULL] : nil;
+  if ([reddit isKindOfClass:NSDictionary.class]) {
+    NSArray *redditEdges = reddit[@"data"][@"profileFeed"][@"elements"][@"edges"];
+    if ([redditEdges isKindOfClass:NSArray.class]) [edges addObjectsFromArray:redditEdges];
+  }
+  NSString *icon = RFCommunityIcon();
+  for (NSDictionary *post in icon.length ? posts : @[]) {
+    if (![post isKindOfClass:NSDictionary.class]) continue;
+    if (hideNSFW && [post[@"over_18"] isEqual:@YES]) continue;
+    NSDictionary *card = RFPostCard(post, icon);
+    if (card) [edges addObject:card];
+  }
+  NSDictionary *answer = @{@"data" : @{
+    @"profileAvailability" : @{@"__typename" : @"Redditor"},
+    @"profileFeed" : @{
+      @"__typename" : @"SDProfileFeed",
+      @"elements" : @{@"__typename" : @"FeedElementConnection", @"dist" : NSNull.null, @"edges" : edges,
+                      @"pageInfo" : RFPageInfo(nextCursor), @"prefetchContext" : NSNull.null},
+    },
+  }};
+  return [NSJSONSerialization dataWithJSONObject:answer options:0 error:NULL];
+}
+
+// A comment as Reddit's Comments tab lists one.
+static NSDictionary *RFProfileComment(NSDictionary *comment, NSDictionary *postTitles) {
+  NSString *identifier = RFString(comment[@"id"]), *body = RFString(comment[@"body"]);
+  NSString *linkId = RFString(comment[@"link_id"]), *parentId = RFString(comment[@"parent_id"]);
+  if (!identifier.length || !body || RFIsPlaceholder(body) || ![linkId hasPrefix:@"t3_"]) return nil;
+  NSString *author = RFString(comment[@"author"]) ?: @"[deleted]";
+  NSString *authorId = RFString(comment[@"author_fullname"]) ?: @"";
+  NSString *subreddit = RFString(comment[@"subreddit"]) ?: @"";
+  NSString *markdown = RFUnescape(body);
+  return @{
+    @"__typename" : @"CommentEdge",
+    @"node" : @{
+      @"__typename" : @"Comment",
+      @"authorFlair" : NSNull.null, // the Comments tab drops comments with flair it didn't ask for
+      @"authorInfo" : @{
+        @"__typename" : @"Redditor",
+        @"attributes" : @{
+          @"__typename" : @"RedditorAttributes",
+          @"redditHandleInfo" : @{@"__typename" : @"RedditorHandleInfo", @"displayName" : author,
+                                  @"prefixedUsername" : [@"u/" stringByAppendingString:author], @"username" : author},
+          @"redditorType" : @"USER",
+        },
+        @"displayName" : author,
+        @"icon" : @{@"__typename" : @"MediaSource", @"url" : @"https://www.redditstatic.com/avatars/defaults/v2/avatar_default_1.png"},
+        @"id" : authorId,
+        @"isCakeDayNow" : @NO,
+        @"profile" : @{@"__typename" : @"Profile", @"isNsfw" : @NO, @"isQuarantined" : @NO},
+      },
+      @"awardings" : @[],
+      @"commentPrivateInfo" : NSNull.null,
+      @"commentStats" : NSNull.null,
+      @"content" : @{
+        @"__typename" : @"Content",
+        // Marked with an italic "Recovered ·" first, as the tab has no place for a badge (it shows the
+        // start of the comment on one line, so the dot keeps the two apart).
+        @"markdown" : [@"*Recovered ·*\n\n" stringByAppendingString:markdown],
+        @"richtext" : RFArchiveRichText(markdown, @"Recovered \u00b7") ?: (id)NSNull.null,
+        @"richtextMedia" : @[],
+        @"translationInfo" : @{@"__typename" : @"TranslationInfo", @"isTranslated" : @NO, @"translatedLanguage" : NSNull.null},
+      },
+      @"createdAt" : RFDate(comment[@"created_utc"]),
+      @"distinguishedAs" : NSNull.null,
+      @"editedAt" : NSNull.null,
+      @"id" : [@"t1_" stringByAppendingString:identifier],
+      @"initiallyCollapsedReason" : NSNull.null,
+      @"isArchived" : @NO,
+      @"isGildable" : @NO,
+      @"isInitiallyCollapsed" : @NO,
+      @"isLocked" : @NO,
+      @"isOP" : @NO,
+      @"isOwnComment" : @NO,
+      @"isSaved" : @NO,
+      @"isScoreHidden" : @NO,
+      @"isStickied" : @NO,
+      @"isTranslatable" : @NO,
+      @"moderationInfo" : NSNull.null,
+      @"parent" : @{@"__typename" : [parentId hasPrefix:@"t1_"] ? @"Comment" : @"SubredditPost", @"id" : parentId ?: linkId},
+      @"permalink" : RFString(comment[@"permalink"]) ?: @"",
+      @"postInfo" : @{
+        @"__typename" : @"SubredditPost",
+        @"id" : linkId,
+        @"isNsfw" : @NO,
+        @"subreddit" : @{@"__typename" : @"Subreddit", @"id" : RFString(comment[@"subreddit_id"]) ?: @"", @"isQuarantined" : @NO,
+                         @"name" : subreddit, @"prefixedName" : [@"r/" stringByAppendingString:subreddit], @"tippingStatus" : NSNull.null},
+        @"title" : postTitles[linkId] ? RFUnescape(postTitles[linkId]) : @"",
+      },
+      @"score" : RFNumber(comment[@"score"]),
+      @"voteState" : @"NONE",
+    },
+  };
+}
+
+NSData *RFArchiveUserCommentsAnswer(NSArray<NSDictionary *> *comments, NSDictionary<NSString *, NSString *> *postTitles,
+                                    NSString *nextCursor) {
+  NSMutableArray *edges = [NSMutableArray array];
+  for (NSDictionary *comment in comments) {
+    NSDictionary *edge = [comment isKindOfClass:NSDictionary.class] ? RFProfileComment(comment, postTitles) : nil;
+    if (edge) [edges addObject:edge];
+  }
+  NSDictionary *answer = @{@"data" : @{@"redditorInfoByName" : @{
+    @"__typename" : @"Redditor",
+    @"comments" : @{@"__typename" : @"CommentConnection", @"edges" : edges, @"pageInfo" : RFPageInfo(nextCursor)},
+  }}};
+  return [NSJSONSerialization dataWithJSONObject:answer options:0 error:NULL];
+}
+
+#pragma mark - Deleted posts on profiles
+
+// Reddit's time format back to seconds since 1970, or 0.
+static double RFTime(id createdAt) {
+  static NSDateFormatter *formatter;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss.SSSSSSZ";
+  });
+  if (![createdAt isKindOfClass:NSString.class]) return 0;
+  @synchronized(formatter) {
+    return [[formatter dateFromString:createdAt] timeIntervalSince1970];
+  }
+}
+
+static NSArray *RFProfileEdges(id json) {
+  id elements = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+  elements = [elements isKindOfClass:NSDictionary.class] ? elements[@"profileFeed"] : nil;
+  elements = [elements isKindOfClass:NSDictionary.class] ? elements[@"elements"] : nil;
+  NSArray *edges = [elements isKindOfClass:NSDictionary.class] ? elements[@"edges"] : nil;
+  return [edges isKindOfClass:NSArray.class] ? edges : nil;
+}
+
+// A post card's post ("t3_…") and time, or nil for anything else on the page.
+static NSString *RFCardPost(id edge, double *time) {
+  NSDictionary *node = [edge isKindOfClass:NSDictionary.class] ? edge[@"node"] : nil;
+  if (![node isKindOfClass:NSDictionary.class] || ![node[@"__typename"] isEqual:@"CellGroup"]) return nil;
+  NSString *name = RFString(node[@"groupId"]);
+  if (![name hasPrefix:@"t3_"]) return nil;
+  if (time) {
+    *time = 0;
+    for (NSDictionary *cell in [node[@"cells"] isKindOfClass:NSArray.class] ? node[@"cells"] : @[])
+      if ([cell isKindOfClass:NSDictionary.class] && [cell[@"__typename"] isEqual:@"MetadataCell"]) *time = RFTime(cell[@"createdAt"]);
+  }
+  return name;
+}
+
+NSDictionary *RFArchiveProfilePageSpan(NSData *data) {
+  NSArray *edges = data.length ? RFProfileEdges([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]) : nil;
+  NSMutableSet *posts = [NSMutableSet set];
+  double oldest = 0, newest = 0;
+  for (id edge in edges) {
+    double time = 0;
+    NSString *name = RFCardPost(edge, &time);
+    if (!name) continue;
+    [posts addObject:name];
+    if (time > 0 && (oldest == 0 || time < oldest)) oldest = time;
+    if (time > newest) newest = time;
+  }
+  if (!posts.count || oldest == 0) return nil;
+  return @{@"posts" : posts, @"oldest" : @(oldest), @"newest" : @(newest)};
+}
+
+NSArray<NSString *> *RFArchiveMissingProfilePosts(NSArray<NSDictionary *> *archived, NSSet<NSString *> *shown, double oldest, double newest) {
+  NSMutableOrderedSet *missing = [NSMutableOrderedSet orderedSet];
+  for (NSDictionary *post in archived) {
+    NSString *identifier = [post isKindOfClass:NSDictionary.class] ? RFString(post[@"id"]) : nil;
+    double created = [post[@"created_utc"] respondsToSelector:@selector(doubleValue)] ? [post[@"created_utc"] doubleValue] : 0;
+    if (!identifier.length || created < oldest || (newest > 0 && created > newest)) continue;
+    NSString *name = [@"t3_" stringByAppendingString:identifier];
+    if (![shown containsObject:name]) [missing addObject:name];
+  }
+  return missing.array;
+}
+
+// Whether the archive saw the post removed or deleted after it saved it.
+static BOOL RFArchiveSawRemoved(NSDictionary *post) {
+  NSDictionary *meta = [post isKindOfClass:NSDictionary.class] && [post[@"_meta"] isKindOfClass:NSDictionary.class] ? post[@"_meta"] : nil;
+  return [meta[@"was_deleted_later"] isEqual:@YES] || [RFString(meta[@"removal_type"]) length] > 0;
+}
+
+NSSet<NSString *> *RFArchiveGonePosts(NSData *details, NSArray<NSString *> *candidates, NSArray<NSDictionary *> *archived) {
+  id json = details.length ? [NSJSONSerialization JSONObjectWithData:details options:0 error:NULL] : nil;
+  id posts = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+  posts = [posts isKindOfClass:NSDictionary.class] ? posts[@"postsInfoByIds"] : nil;
+  if (![posts isKindOfClass:NSArray.class]) return [NSSet set]; // no answer: nothing is known to be gone
+  NSSet *wanted = [NSSet setWithArray:candidates];
+  NSMutableSet *gone = [NSMutableSet set], *answered = [NSMutableSet set];
+  for (id post in [posts isKindOfClass:NSArray.class] ? posts : @[]) {
+    NSString *name = [post isKindOfClass:NSDictionary.class] ? RFString(post[@"id"]) : nil;
+    if (![wanted containsObject:name]) continue;
+    [answered addObject:name];
+    // Removed, or deleted: on its author's own profile, a post without an author is one they deleted.
+    // Anything else was left out for another reason (a filter, or its author hiding it). So is a post
+    // missing from the answer, which can be one Reddit won't show here, such as an NSFW one.
+    if ([post[@"removedByCategory"] isKindOfClass:NSString.class] || ![post[@"authorInfo"] isKindOfClass:NSDictionary.class])
+      [gone addObject:name];
+  }
+  // Reddit leaves some removed posts out of its answer altogether: those count when the archive saw
+  // them removed or deleted too.
+  for (NSDictionary *post in archived) {
+    NSString *identifier = [post isKindOfClass:NSDictionary.class] ? RFString(post[@"id"]) : nil;
+    NSString *name = identifier ? [@"t3_" stringByAppendingString:identifier] : nil;
+    if (name && [wanted containsObject:name] && ![answered containsObject:name] && RFArchiveSawRemoved(post)) [gone addObject:name];
+  }
+  return gone;
+}
+
+NSData *RFArchiveProfileWithRecovered(NSData *data, NSArray<NSDictionary *> *posts, BOOL hideNSFW) {
+  NSString *icon = RFCommunityIcon();
+  if (!data.length || !posts.count || !icon.length) return nil;
+  NSMutableDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
+  NSMutableArray *edges = (NSMutableArray *)RFProfileEdges(json);
+  if (![edges isKindOfClass:NSMutableArray.class]) return nil;
+  NSMutableArray *cards = [NSMutableArray array];
+  for (NSDictionary *post in posts) {
+    if (![post isKindOfClass:NSDictionary.class] || (hideNSFW && [post[@"over_18"] isEqual:@YES])) continue;
+    NSDictionary *card = RFPostCard(post, icon);
+    if (card) [cards addObject:@[ card, post[@"created_utc"] ?: @0 ]];
+  }
+  if (!cards.count) return nil;
+  // Each goes before the first post on the page that's older, so the page stays newest first.
+  for (NSArray *entry in cards) {
+    double created = [entry[1] doubleValue];
+    NSUInteger at = edges.count;
+    for (NSUInteger i = 0; i < edges.count; i++) {
+      double time = 0;
+      if (RFCardPost(edges[i], &time) && time > 0 && time < created) {
+        at = i;
+        break;
+      }
+    }
+    [edges insertObject:entry[0] atIndex:at];
+  }
+  return [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
+}

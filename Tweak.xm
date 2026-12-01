@@ -19,6 +19,7 @@
 #import "FeedSwipe.h"
 #import "SavedPosts.h"
 #import "ArchiveRestore.h"
+#import "ArchiveProfiles.h"
 
 #pragma mark - Preferences
 
@@ -47,6 +48,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.redgifsHDWiFiOnly = [defaults boolForKey:kRedditFilterRedgifsHDWiFiOnly];
   prefs.cleanShareLinks = [defaults boolForKey:kRedditFilterCleanShareLinks];
   prefs.archiveRestore = [defaults boolForKey:kRedditFilterArchiveRestore];
+  prefs.archiveProfiles = prefs.archiveRestore && [defaults boolForKey:kRedditFilterArchiveProfiles];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
   // Keep feed position: the kept posts were filtered with the old settings, so a change forgets them
   // (otherwise posts the new settings hide could come back). Not at launch, only when they change.
@@ -204,6 +206,32 @@ extern "C" UIImage *iconWithName(NSString *iconName) {
 
 #pragma mark - Network filtering
 
+// A drawn icon as a data: URL, which Reddit's app shows like a downloaded one.
+static NSString *RFIconDataURL(UIImage *icon) {
+  NSData *png = UIImagePNGRepresentation(icon);
+  return png.length ? [@"data:image/png;base64," stringByAppendingString:[png base64EncodedStringWithOptions:0]] : nil;
+}
+
+// Hidden profiles: the community icon on archived post cards, a grey circle with "r/".
+static void RFDrawArchiveCommunityIcon(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 3;
+    CGRect bounds = CGRectMake(0, 0, 32, 32);
+    UIImage *icon = [[[UIGraphicsImageRenderer alloc] initWithBounds:bounds format:format]
+        imageWithActions:^(UIGraphicsImageRendererContext *context) {
+          [[UIColor colorWithWhite:0.55 alpha:1] setFill];
+          [[UIBezierPath bezierPathWithOvalInRect:bounds] fill];
+          NSDictionary *attributes = @{NSFontAttributeName : [UIFont systemFontOfSize:15 weight:UIFontWeightBold],
+                                       NSForegroundColorAttributeName : UIColor.whiteColor};
+          CGSize size = [@"r/" sizeWithAttributes:attributes];
+          [@"r/" drawAtPoint:CGPointMake((32 - size.width) / 2, (32 - size.height) / 2) withAttributes:attributes];
+        }];
+    RFArchiveSetCommunityIcon(RFIconDataURL(icon));
+  });
+}
+
 // Show removed posts and comments: the icon of the "Recovered" badge on comments, a white arrow going
 // back on an orange circle, drawn once and handed over as a data: URL (so nothing is downloaded).
 static void RFDrawRecoveredBadgeIcon(void) {
@@ -221,8 +249,7 @@ static void RFDrawRecoveredBadgeIcon(void) {
               imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
           [arrow drawInRect:CGRectMake((16 - arrow.size.width) / 2, (16 - arrow.size.height) / 2, arrow.size.width, arrow.size.height)];
         }];
-    NSData *png = UIImagePNGRepresentation(icon);
-    if (png.length) RFArchiveSetBadgeIcon([@"data:image/png;base64," stringByAppendingString:[png base64EncodedStringWithOptions:0]]);
+    RFArchiveSetBadgeIcon(RFIconDataURL(icon));
   });
 }
 
@@ -490,8 +517,12 @@ static BOOL RFIsAPIHost(NSString *host) {
   }
 
   // Show removed posts and comments: what Reddit sent without its text gets it back from the archive
-  // (ArchiveRestore.m) before the app sees it. Only waits when there's any, and not for long.
-  if (prefs.archiveRestore && ([operation isEqualToString:@"PostInfoByIdComments"] || [operation isEqualToString:@"PostInfoById"])) {
+  // (ArchiveRestore.m) before the app sees it. Only waits when there's any, and not for long. The
+  // details of posts on a feed too, which the app shows its cards with (so a deleted post put back on
+  // a profile isn't dropped again), but not RedditFilter's own, which check what Reddit really says.
+  if (prefs.archiveRestore &&
+      ([operation isEqualToString:@"PostInfoByIdComments"] || [operation isEqualToString:@"PostInfoById"] ||
+       ([operation isEqualToString:@"FeedPostDetailsByIds"] && ![NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request]))) {
     RFDrawRecoveredBadgeIcon();
     void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
     completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -507,6 +538,110 @@ static BOOL RFIsAPIHost(NSString *host) {
         if (queue) [queue addOperationWithBlock:hand];
         else hand();
       });
+    };
+  }
+
+  // Hidden profiles: the Posts and Comments tabs of a profile Reddit hides are filled from the archive
+  // (ArchiveProfiles.m). Its later pages carry RedditFilter's own cursor, so they're answered here and
+  // never reach Reddit.
+  if (prefs.archiveProfiles && ([operation isEqualToString:@"ProfileFeedSdui"] || [operation isEqualToString:@"UserComments"])) {
+    RFDrawArchiveCommunityIcon();
+    BOOL posts = [operation isEqualToString:@"ProfileFeedSdui"];
+    NSDictionary *variables = RFArchiveRequestVariables(request);
+    NSString *username = variables[posts ? @"username" : @"name"];
+    double before = RFArchiveCursorTime(variables[@"after"]);
+    BOOL hideNSFW = prefs.nsfw;
+    void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
+    // Hands over a page of the archive's items: after Reddit's answer (its banner) on the first page.
+    void (^answer)(NSData *, NSURLResponse *) = ^(NSData *redditAnswer, NSURLResponse *response) {
+      NSOperationQueue *queue = NSOperationQueue.currentQueue;
+      void (^finish)(NSData *) = ^(NSData *page) {
+        void (^hand)(void) = ^{
+          appHandler(page, response, nil);
+        };
+        if (queue) [queue addOperationWithBlock:hand];
+        else hand();
+      };
+      static const NSUInteger pageSize = 25;
+      RFArchiveFetchUserPage(posts ? @"posts" : @"comments", username, 0, before, pageSize, ^(NSArray *items) {
+        NSString *next = items.count >= pageSize ? RFArchiveCursor(RFArchiveOldestTime(items)) : nil;
+        if (posts) return finish(RFArchiveProfilePostsAnswer(before > 0 ? nil : redditAnswer, items ?: @[], hideNSFW, next));
+        // The titles of the posts the comments are on, which the archive keeps with the posts.
+        NSMutableOrderedSet *links = [NSMutableOrderedSet orderedSet];
+        for (NSDictionary *comment in items)
+          if ([comment isKindOfClass:NSDictionary.class] && [comment[@"link_id"] isKindOfClass:NSString.class]) [links addObject:comment[@"link_id"]];
+        if (!links.count) return finish(RFArchiveUserCommentsAnswer(items ?: @[], @{}, next));
+        RFArchiveFetch(links.array, ^(NSDictionary *found) {
+          NSMutableDictionary *titles = [NSMutableDictionary dictionary];
+          for (NSString *link in found)
+            if ([found[link][@"title"] isKindOfClass:NSString.class]) titles[link] = found[link][@"title"];
+          finish(RFArchiveUserCommentsAnswer(items, titles, next));
+        });
+      });
+    };
+    if (before > 0) {
+      NSHTTPURLResponse *ok = [[NSHTTPURLResponse alloc] initWithURL:request.URL
+                                                          statusCode:200
+                                                         HTTPVersion:@"HTTP/1.1"
+                                                        headerFields:@{@"Content-Type" : @"application/json"}];
+      return %orig([NSURLRequest requestWithURL:[NSURL URLWithString:@"data:application/json,%7B%7D"]],
+                   ^(NSData *data, NSURLResponse *_, NSError *error) {
+                     answer(nil, ok);
+                   });
+    }
+    NSURLSession *session = self;
+    // Deleted posts on a profile that isn't hidden: the archive's posts from the span of time the page
+    // covers that aren't on it are looked up on Reddit, and the ones it says are gone are put back. Only
+    // for the newest-first order, the only one the archive has.
+    void (^recoverDeleted)(NSData *, NSURLResponse *) = ^(NSData *data, NSURLResponse *response) {
+      NSDictionary *span = RFArchiveProfilePageSpan(data);
+      if (!span) return appHandler(data, response, nil);
+      NSOperationQueue *queue = NSOperationQueue.currentQueue;
+      NSObject *lock = [NSObject new];
+      __block BOOL delivered = NO;
+      void (^deliver)(NSData *) = ^(NSData *page) {
+        @synchronized(lock) {
+          if (delivered) return;
+          delivered = YES;
+        }
+        void (^hand)(void) = ^{
+          appHandler(page ?: data, response, nil);
+        };
+        if (queue) [queue addOperationWithBlock:hand];
+        else hand();
+      };
+      // Not worth holding the page up for long.
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
+                     dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                       deliver(nil);
+                     });
+      double oldest = [span[@"oldest"] doubleValue];
+      // The first page goes up to now, so posts newer than its newest that are gone count too.
+      double newest = variables[@"after"] ? [span[@"newest"] doubleValue] : 0;
+      RFArchiveFetchUserPage(@"posts", username, oldest - 1, newest > 0 ? newest + 1 : 0, 100, ^(NSArray *archived) {
+        NSArray *missing = RFArchiveMissingProfilePosts(archived, span[@"posts"], oldest, newest);
+        NSURLRequest *details = RFPostDetailsRequestForIds(request, missing);
+        if (!details) return deliver(nil);
+        [[session dataTaskWithRequest:RFOwnRequest(details)
+                    completionHandler:^(NSData *detailsData, NSURLResponse *detailsResponse, NSError *detailsError) {
+                      NSSet *gone = RFIsOK(detailsResponse, detailsError) ? RFArchiveGonePosts(detailsData, missing, archived) : nil;
+                      NSMutableArray *recovered = [NSMutableArray array];
+                      for (NSDictionary *post in archived)
+                        if ([post isKindOfClass:NSDictionary.class] && [post[@"id"] isKindOfClass:NSString.class] &&
+                            [gone containsObject:[@"t3_" stringByAppendingString:post[@"id"]]])
+                          [recovered addObject:post];
+                      deliver(RFArchiveProfileWithRecovered(data, recovered, hideNSFW));
+                    }] resume];
+      });
+    };
+    completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
+      if (!RFIsOK(response, error)) return appHandler(data, response, error);
+      BOOL hidden = posts ? RFArchiveProfileIsHidden(data)
+                          : variables[@"after"] == nil && RFArchiveIsHiddenProfile(username) && RFArchiveUserCommentsIsEmpty(data);
+      if (!hidden && posts && [variables[@"sort"] isEqual:@"NEW"]) return recoverDeleted(data, response);
+      if (!hidden) return appHandler(data, response, error);
+      if (posts) RFArchiveNoteHiddenProfile(username);
+      answer(data, response);
     };
   }
 
@@ -760,6 +895,7 @@ BOOL RFCleanCachedExperiments(void) {
     kRedditFilterCheckUpdates : @YES,
     kRedditFilterCleanShareLinks : @NO,
     kRedditFilterArchiveRestore : @NO,
+    kRedditFilterArchiveProfiles : @NO,
     kRedditFilterBlockTrackers : @NO,
   }];
   RFReloadPreferences();

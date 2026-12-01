@@ -1019,9 +1019,11 @@ NSURLRequest *RFPostDetailsRequest(NSURLRequest *feedRequest, NSData *feedData, 
   NSDictionary *json = RFDict([NSJSONSerialization JSONObjectWithData:feedData
                                                              options:NSJSONReadingMutableContainers
                                                                error:NULL]);
-  NSArray *ids = RFVisibleFeedPosts(json).allKeys;
-  if (!ids.count) return nil;
+  return RFPostDetailsRequestForIds(feedRequest, RFVisibleFeedPosts(json).allKeys);
+}
 
+NSURLRequest *RFPostDetailsRequestForIds(NSURLRequest *feedRequest, NSArray<NSString *> *ids) {
+  if (!ids.count || !feedRequest) return nil;
   NSDictionary *template = RFPostDetailsTemplate();
   NSMutableDictionary *body = [RFDict(template[@"body"]) mutableCopy];
   NSMutableDictionary *variables = [RFDict(body[@"variables"]) mutableCopy] ?: [NSMutableDictionary dictionary];
