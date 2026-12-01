@@ -316,35 +316,36 @@ static NSURLRequest *RFPostInfoRequest(NSURLRequest *signedIn, NSString *postId)
 }
 
 // Asks Reddit for the candidates in turn, from index, until one is a whole live post of the community.
+// Says whether Reddit answered at all (so a miss is worth remembering).
 static void RFArchiveTryLivePost(NSURLSession *session, NSURLRequest *signedIn, NSArray<NSString *> *candidates, NSUInteger index,
-                                 NSString *communityId, void (^finish)(NSDictionary *post)) {
+                                 NSString *communityId, BOOL answered, void (^finish)(NSDictionary *post, BOOL answered)) {
   NSURLRequest *request = index < candidates.count ? RFPostInfoRequest(signedIn, candidates[index]) : nil;
-  if (!request) return finish(nil);
+  if (!request) return finish(nil, answered);
   [[session dataTaskWithRequest:request
               completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-                NSDictionary *post = RFIsOK(response, error) ? RFArchiveLivePostTemplate(data, communityId) : nil;
-                if (post) return finish(post);
-                RFArchiveTryLivePost(session, signedIn, candidates, index + 1, communityId, finish);
+                BOOL ok = RFIsOK(response, error);
+                NSDictionary *post = ok ? RFArchiveLivePostTemplate(data, communityId) : nil;
+                if (post) return finish(post, YES);
+                RFArchiveTryLivePost(session, signedIn, candidates, index + 1, communityId, answered || ok, finish);
               }] resume];
 }
 
 // A live post of the community ({id, name}) to copy a post its author deleted from: one of the
-// archive's newest posts there, as Reddit shows it now. Kept per community; one lookup at a time per
-// community, shared by the answers waiting for it. nil when there's none (or it took too long).
+// archive's newest posts there, as Reddit shows it now. Kept for a while per account and community (it
+// says whether the account has joined it); one lookup at a time, shared by the answers waiting for it.
+// nil when there's none (or it took too long).
 static void RFArchiveLivePost(NSURLSession *session, NSURLRequest *signedIn, NSDictionary *community, void (^done)(NSDictionary *post)) {
-  static NSCache *found;
+  static NSMutableDictionary<NSString *, NSDictionary *> *found; // {key: {post, at}}
   static NSMutableDictionary<NSString *, NSDate *> *failedAt;
   static NSMutableDictionary<NSString *, NSMutableArray *> *waiting;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    found = [NSCache new];
-    found.countLimit = 50;
+    found = [NSMutableDictionary dictionary];
     failedAt = [NSMutableDictionary dictionary];
     waiting = [NSMutableDictionary dictionary];
   });
   NSString *communityId = community[@"id"], *name = community[@"name"];
-  NSDictionary *cached = [found objectForKey:communityId];
-  if (cached) return done(cached);
+  NSString *key = [NSString stringWithFormat:@"%@|%@", RFFeedAccount(signedIn) ?: @"", communityId];
   NSObject *lock = [NSObject new];
   __block BOOL answered = NO;
   void (^answerOnce)(NSDictionary *) = ^(NSDictionary *post) {
@@ -356,31 +357,37 @@ static void RFArchiveLivePost(NSURLSession *session, NSURLRequest *signedIn, NSD
   };
   BOOL first;
   @synchronized(waiting) {
-    // Not asked again for a while after there was none.
-    NSDate *failed = failedAt[communityId];
+    NSDictionary *kept = found[key];
+    if (kept && -[kept[@"at"] timeIntervalSinceNow] < 600) return done(kept[@"post"]);
+    // Not asked again for a while after Reddit had none.
+    NSDate *failed = failedAt[key];
     if (failed && -failed.timeIntervalSinceNow < 300) return done(nil);
-    first = !waiting[communityId];
-    if (first) waiting[communityId] = [NSMutableArray array];
-    [waiting[communityId] addObject:answerOnce];
+    first = !waiting[key];
+    if (first) waiting[key] = [NSMutableArray array];
+    [waiting[key] addObject:answerOnce];
   }
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
                  dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
                    answerOnce(nil);
                  });
   if (!first) return;
-  void (^finish)(NSDictionary *) = ^(NSDictionary *post) {
+  void (^finish)(NSDictionary *, BOOL) = ^(NSDictionary *post, BOOL redditAnswered) {
     NSArray *blocks;
     @synchronized(waiting) {
-      blocks = waiting[communityId];
-      [waiting removeObjectForKey:communityId];
-      if (post) [found setObject:post forKey:communityId];
-      else failedAt[communityId] = [NSDate date];
+      blocks = waiting[key];
+      [waiting removeObjectForKey:key];
+      if (post) {
+        if (found.count >= 50) [found removeAllObjects];
+        found[key] = @{@"post" : post, @"at" : [NSDate date]};
+      } else if (redditAnswered) {
+        failedAt[key] = [NSDate date];
+      }
     }
     for (void (^block)(NSDictionary *) in blocks) block(post);
   };
   RFArchiveFetchCommunityPosts(name, ^(NSArray<NSString *> *names) {
     // Tried in turn, up to three: the newest can already be removed.
-    RFArchiveTryLivePost(session, signedIn, names.count > 3 ? [names subarrayWithRange:NSMakeRange(0, 3)] : names, 0, communityId, finish);
+    RFArchiveTryLivePost(session, signedIn, names.count > 3 ? [names subarrayWithRange:NSMakeRange(0, 3)] : names, 0, communityId, NO, finish);
   });
 }
 

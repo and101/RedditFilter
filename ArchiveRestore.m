@@ -659,8 +659,11 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
   NSString *title = [copy[@"title"] isKindOfClass:NSString.class] ? copy[@"title"] : nil;
   NSString *permalink = [deleted[@"permalink"] isKindOfClass:NSString.class] ? deleted[@"permalink"] : nil;
   NSDictionary *community = [live[@"subreddit"] isKindOfClass:NSDictionary.class] ? live[@"subreddit"] : nil;
-  if (![name hasPrefix:@"t3_"] || !title.length || [title isEqualToString:@"[deleted by user]"] || ![permalink hasPrefix:@"/"] || !community)
+  NSString *communityName = [community[@"name"] isKindOfClass:NSString.class] ? community[@"name"] : nil;
+  if (![name hasPrefix:@"t3_"] || name.length < 4 || !title.length || [title isEqualToString:@"[deleted by user]"] || !communityName.length)
     return nil;
+  // Reddit leaves the link out unless the app asks for it: made the way Reddit makes one.
+  if (![permalink hasPrefix:@"/"]) permalink = [NSString stringWithFormat:@"/r/%@/comments/%@/", communityName, [name substringFromIndex:3]];
   NSMutableDictionary *post = RFArchiveMutableCopy(live);
   if (![post isKindOfClass:NSMutableDictionary.class]) return nil;
 
@@ -689,8 +692,9 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
   NSNumber *ratio = [copy[@"upvote_ratio"] isKindOfClass:NSNumber.class] ? copy[@"upvote_ratio"] : @1;
 
   // From Reddit's deleted post, as it still describes it.
-  for (NSString *key in @[ @"id", @"createdAt", @"editedAt", @"permalink", @"commentCount", @"discussionType", @"suggestedCommentSort" ])
+  for (NSString *key in @[ @"id", @"createdAt", @"editedAt", @"commentCount", @"discussionType", @"suggestedCommentSort" ])
     post[key] = deleted[key] ?: (id)NSNull.null;
+  post[@"permalink"] = permalink;
   if (![post[@"commentCount"] isKindOfClass:NSNumber.class]) post[@"commentCount"] = @0;
   if (![post[@"discussionType"] isKindOfClass:NSString.class]) post[@"discussionType"] = @"COMMENT";
   // From the archive.
@@ -714,7 +718,7 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
     @"crowdControlLevel" : @"OFF",
     @"devvit" : NSNull.null,
     @"distinguishedAs" : NSNull.null,
-    @"domain" : [@"self." stringByAppendingString:[community[@"name"] isKindOfClass:NSString.class] ? community[@"name"] : @"reddit"],
+    @"domain" : [@"self." stringByAppendingString:communityName],
     @"flair" : achievement ? (id)NSNull.null : RFArchiveBadge(@"PostFlair"),
     @"gallery" : NSNull.null,
     @"isActiveComments" : @NO,

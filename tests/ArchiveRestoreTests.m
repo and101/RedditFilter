@@ -225,6 +225,11 @@ int main(void) {
               [whole[@"url"] isEqual:whole[@"outboundLink"][@"url"]] && [whole[@"subreddit"] isEqual:community],
           @"Link to itself, in the live post's community");
     Check([whole[@"flair"][@"text"] isEqual:@"Recovered"], @"Badge it");
+    NSMutableDictionary *linkless = [NSJSONSerialization JSONObjectWithData:deletedPost options:NSJSONReadingMutableContainers error:NULL];
+    [linkless[@"data"][@"postInfoById"] removeObjectForKey:@"permalink"];
+    NSDictionary *linklessWhole = Parse(RFArchiveRestoredPostPage(JSON(linkless), deletedCopy, YES, livePost))[@"data"][@"postInfoById"];
+    Check([linklessWhole[@"permalink"] isEqual:@"/r/x/comments/del/"] && [linklessWhole[@"url"] isEqual:@"https://www.reddit.com/r/x/comments/del/"],
+          @"Make its link when Reddit leaves it out");
     NSString *wholeText = [[NSString alloc] initWithData:wholeData encoding:NSUTF8StringEncoding];
     for (NSString *leak in @[ @"liveone", @"Live title", @"Live text", @"liveauthor", @"Live flair", @"Live author flair", @"secret" ])
       Check(![wholeText containsString:leak], [NSString stringWithFormat:@"Show nothing of the live post: %@", leak]);
