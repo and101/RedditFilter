@@ -33,6 +33,7 @@ void RFScreenRestoreForgetComments(void) {}
 // Show removed posts and comments asks a public archive (ArchiveRestore.m), which isn't part of this test.
 NSArray<NSString *> *RFArchiveMissingNames(NSData *data) { return @[]; }
 NSData *RFArchiveRestored(NSData *data, NSDictionary *archived) { return nil; }
+NSData *RFArchiveRestoredPage(NSData *data, NSDictionary *archived, BOOL firstPage) { return nil; }
 void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary *found)) { completion(@{}); }
 void RFArchiveSetBadgeIcon(NSString *url) {}
 void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit, void (^completion)(NSArray *items)) { completion(nil); }

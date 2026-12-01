@@ -20,6 +20,10 @@ NSArray<NSString *> *RFArchiveMissingNames(NSData *data);
 // skipped. nil if nothing changed.
 NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived);
 
+// The same, saying whether it's the first page of a post's comments: a post its author deleted gets its
+// archived copy as a pinned first comment there (its own page can't be filled in).
+NSData *RFArchiveRestoredPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage);
+
 // The icon for the "Recovered" badge on comments, as a URL (a data: URL works). Without one, comments
 // get a plain text badge instead. Set from Tweak.xm, which can draw it.
 void RFArchiveSetBadgeIcon(NSString *url);

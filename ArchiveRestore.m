@@ -503,11 +503,92 @@ static NSDictionary *RFArchiveAuthor(NSDictionary *copy) {
   };
 }
 
+// A post its author deleted can't be filled in on its own page (Reddit sends almost nothing of it, not
+// even its community's details), so the archive's copy is shown as the first comment instead: pinned,
+// locked and badged, by its author, with the title and text. Made from a comment of the same answer
+// when there is one, so it has every field the app reads.
+static NSDictionary *RFArchiveDeletedPostComment(NSDictionary *post, NSDictionary *copy, NSDictionary *template) {
+  NSString *name = [post[@"id"] isKindOfClass:NSString.class] ? post[@"id"] : nil;
+  NSString *title = [copy[@"title"] isKindOfClass:NSString.class] ? copy[@"title"] : nil;
+  if (![name hasPrefix:@"t3_"] || !title.length || [title isEqualToString:@"[deleted by user]"]) return nil;
+  NSMutableString *body = [NSMutableString stringWithFormat:@"**%@**", RFUnescaped(title)];
+  NSString *text = [copy[@"selftext"] isKindOfClass:NSString.class] ? copy[@"selftext"] : nil;
+  if (!RFArchiveIsPlaceholder(text)) [body appendFormat:@"\n\n%@", RFUnescaped(text)];
+  NSString *link = [copy[@"url"] isKindOfClass:NSString.class] ? copy[@"url"] : nil;
+  if ([copy[@"is_self"] isEqual:@NO] && [link hasPrefix:@"http"]) [body appendFormat:@"\n\n%@", link];
+  NSDictionary *content = RFArchiveContent(body, @"Deleted post");
+  NSMutableDictionary *comment = [template isKindOfClass:NSDictionary.class] ? [template mutableCopy] : [NSMutableDictionary dictionary];
+  [comment addEntriesFromDictionary:@{
+    @"__typename" : @"Comment",
+    @"annotations" : @{@"__typename" : @"CommentAnnotations", @"references" : @[], @"richtext" : content[@"richtext"]},
+    @"authorCommunityBadge" : RFArchiveAchievementBadge() ?: (id)NSNull.null,
+    @"authorFlair" : RFArchiveAchievementBadge() ? (id)NSNull.null : RFArchiveBadge(@"AuthorFlair"),
+    @"authorInfo" : RFArchiveAuthor(copy) ?: (id)NSNull.null,
+    @"awardings" : @[],
+    @"commentPrivateInfo" : NSNull.null,
+    @"commentStats" : NSNull.null,
+    @"content" : content,
+    @"createdAt" : post[@"createdAt"] ?: (id)NSNull.null,
+    @"distinguishedAs" : NSNull.null,
+    @"editedAt" : NSNull.null,
+    @"id" : [@"t1_rf" stringByAppendingString:[name substringFromIndex:3]],
+    @"initiallyCollapsedReason" : NSNull.null,
+    @"isAdminTakedown" : @NO,
+    @"isArchived" : @YES,
+    @"isCommercialCommunication" : @NO,
+    @"isGildable" : @NO,
+    @"isInitiallyCollapsed" : @NO,
+    @"isLocked" : @YES,
+    @"isOP" : @YES,
+    @"isOwnComment" : @NO,
+    @"isRemoved" : @NO,
+    @"isSaved" : @NO,
+    @"isScoreHidden" : @YES, // it isn't a real comment, so it can't be voted on
+    @"isStickied" : @YES,
+    @"isTranslatable" : @NO,
+    @"permalink" : post[@"permalink"] ?: @"",
+    @"removedByCategory" : NSNull.null,
+    @"score" : [copy[@"score"] isKindOfClass:NSNumber.class] ? copy[@"score"] : @0,
+    @"tombstone" : NSNull.null,
+    @"voteState" : @"NONE",
+  }];
+  return @{@"__typename" : @"CommentTree", @"childCount" : @0, @"depth" : @0, @"more" : NSNull.null, @"node" : comment,
+           @"parentId" : NSNull.null};
+}
+
+// Puts that comment first in a deleted post's comments, on the first page of them.
+static BOOL RFArchiveAddDeletedPostComment(id json, NSDictionary *archived) {
+  NSMutableDictionary *post = [json isKindOfClass:NSDictionary.class] && [json[@"data"] isKindOfClass:NSDictionary.class]
+                                  ? json[@"data"][@"postInfoById"]
+                                  : nil;
+  if (![post isKindOfClass:NSMutableDictionary.class] || ![post[@"__typename"] isEqual:@"DeletedSubredditPost"]) return NO;
+  NSMutableDictionary *forest = [post[@"commentForest"] isKindOfClass:NSMutableDictionary.class] ? post[@"commentForest"] : nil;
+  NSMutableArray *trees = [forest[@"trees"] isKindOfClass:NSMutableArray.class] ? forest[@"trees"] : nil;
+  NSDictionary *copy = [post[@"id"] isKindOfClass:NSString.class] ? archived[post[@"id"]] : nil;
+  if (!trees || ![copy isKindOfClass:NSDictionary.class]) return NO;
+  NSDictionary *template = nil;
+  for (NSDictionary *tree in trees)
+    if ([tree isKindOfClass:NSDictionary.class] && [tree[@"node"] isKindOfClass:NSDictionary.class] &&
+        [tree[@"node"][@"__typename"] isEqual:@"Comment"]) {
+      template = tree[@"node"];
+      break;
+    }
+  NSDictionary *tree = RFArchiveDeletedPostComment(post, copy, template);
+  if (!tree) return NO;
+  [trees insertObject:tree atIndex:0];
+  return YES;
+}
+
 NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived) {
+  return RFArchiveRestoredPage(data, archived, YES);
+}
+
+NSData *RFArchiveRestoredPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage) {
   if (!data.length || !archived.count) return nil;
   id json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
   if (!json) return nil;
   __block BOOL changed = RFArchiveDropDeletedPosts(json, archived);
+  if (firstPage) changed |= RFArchiveAddDeletedPostComment(json, archived);
   RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
     if ([item[@"__typename"] isEqual:@"DeletedSubredditPost"]) return; // nothing to fill in
     NSString *name = RFArchiveMissingName(item);

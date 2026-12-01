@@ -524,6 +524,8 @@ static BOOL RFIsAPIHost(NSString *host) {
       ([operation isEqualToString:@"PostInfoByIdComments"] || [operation isEqualToString:@"PostInfoById"] ||
        ([operation isEqualToString:@"FeedPostDetailsByIds"] && ![NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request]))) {
     RFDrawRecoveredBadgeIcon();
+    NSDictionary *commentVariables = RFArchiveRequestVariables(request);
+    BOOL firstCommentsPage = ![commentVariables[@"after"] isKindOfClass:NSString.class] && ![commentVariables[@"cursor"] isKindOfClass:NSString.class];
     void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
     completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
       NSArray *missing = RFIsOK(response, error) ? RFArchiveMissingNames(data) : nil;
@@ -531,7 +533,7 @@ static BOOL RFIsAPIHost(NSString *host) {
       // Handed back on the queue the app expects it on.
       NSOperationQueue *queue = NSOperationQueue.currentQueue;
       RFArchiveFetch(missing, ^(NSDictionary *found) {
-        NSData *restored = RFArchiveRestored(data, found);
+        NSData *restored = RFArchiveRestoredPage(data, found, firstCommentsPage);
         // What came back hasn't been through the filters (keywords, hidden scores and the rest).
         if (restored) restored = RFFilteredResponseData(restored, operation, prefs) ?: restored;
         void (^hand)(void) = ^{

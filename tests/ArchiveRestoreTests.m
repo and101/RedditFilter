@@ -135,6 +135,29 @@ int main(void) {
     Check([restoredDetails[0][@"title"] isEqual:@"Real title"] && [restoredDetails[0][@"authorInfo"][@"id"] isEqual:@"t2_p"],
           @"Give a post its author deleted its title and author back");
 
+    // A post its author deleted, on its own page: its archived copy becomes a pinned first comment.
+    NSDictionary *liveComment = RedditComment(@"t1_live", Content(@"A reply"), nil, NO, someone);
+    NSData *deletedPage = JSON(@{@"data" : @{@"postInfoById" : @{
+      @"__typename" : @"DeletedSubredditPost", @"id" : @"t3_del", @"title" : @"[deleted by user]",
+      @"createdAt" : @"2025-09-23T13:23:31.765000+0000", @"permalink" : @"/r/x/comments/del/deleted_by_user/",
+      @"commentForest" : @{@"trees" : @[ @{@"__typename" : @"CommentTree", @"depth" : @0, @"node" : liveComment} ]}}}});
+    Check([RFArchiveMissingNames(deletedPage) containsObject:@"t3_del"], @"Find the deleted post on its own page");
+    NSDictionary *deletedCopy = @{@"t3_del" : @{@"id" : @"del", @"title" : @"Thermostat", @"selftext" : @"Motor &amp; fan", @"is_self" : @NO,
+                                                @"url" : @"https://i.redd.it/x.jpeg", @"author" : @"poster", @"author_fullname" : @"t2_p", @"score" : @3}};
+    NSArray *pageTrees = Parse(RFArchiveRestoredPage(deletedPage, deletedCopy, YES))[@"data"][@"postInfoById"][@"commentForest"][@"trees"];
+    NSDictionary *pinned = pageTrees[0][@"node"];
+    Check(pageTrees.count == 2 && [pinned[@"id"] isEqual:@"t1_rfdel"] && [pinned[@"isStickied"] isEqual:@YES] && [pinned[@"isLocked"] isEqual:@YES] &&
+              [pinned[@"authorInfo"][@"id"] isEqual:@"t2_p"] && [pinned[@"isScoreHidden"] isEqual:@YES] && [pinned[@"isOP"] isEqual:@YES],
+          @"Pin the deleted post's archived copy first, by its author, locked");
+    Check([pinned[@"content"][@"markdown"] isEqualToString:@"*Deleted post*\n\n**Thermostat**\n\nMotor & fan\n\nhttps://i.redd.it/x.jpeg"],
+          [NSString stringWithFormat:@"Give it the title, text and link: %@", pinned[@"content"][@"markdown"]]);
+    Check([pinned[@"permalink"] isEqual:@"/r/x/comments/del/deleted_by_user/"] && pinned[@"tombstone"] == NSNull.null &&
+              [pinned[@"awardings"] isEqual:@[]] && pinned[@"isRemoved"] != nil,
+          @"Fill it like a real comment, from one in the same answer");
+    Check(RFArchiveRestoredPage(deletedPage, deletedCopy, NO) == nil, @"Pin it only on the first page of comments");
+    Check(RFArchiveRestoredPage(deletedPage, @{@"t3_del" : @{@"id" : @"del", @"title" : @"[deleted by user]"}}, YES) == nil,
+          @"Pin nothing when the archive only has it deleted too");
+
     // With an icon, both get the badge with an icon by the name instead.
     RFArchiveSetBadgeIcon(@"data:image/png;base64,AAAA");
     NSArray *iconTrees = Parse(RFArchiveRestored(data, archived))[@"data"][@"postInfoById"][@"commentForest"][@"trees"];
