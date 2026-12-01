@@ -730,10 +730,13 @@ static NSSet<NSString *> *RFAdLeakExperiments(void) {
 static NSString *const kRFFollowingSortExperiment = @"ios_for_you_following_sort_dropdown";
 static NSString *const kRFFollowingSortVariant = @"enabled";
 static NSString *const kRFAddedVariantId = @"0"; // marks a variant RedditFilter added, not the server
+// The server's own variant RedditFilter switched to "enabled" ({"id", "name"}), so turning the switch off
+// can put it back in the app's cache before the server's next answer does.
+static NSString *const kRFSwitchedSortVariantKey = @"RFSwitchedFollowingSortVariant";
 
 // Edits a list of variants for the settings: drops the ad-leaking experiments (the app then treats
 // them as not assigned) and, with Following sort on, puts the account in the sort menu's experiment.
-// With it off, takes out the variant added here (the server's own is left alone).
+// With it off, takes out the variant added here, and puts back the server's own if it was switched.
 static BOOL RFAdjustExperiments(NSMutableDictionary *container, NSString *key, RFPrefs prefs) {
   NSArray *variants = RFArray(container[key]);
   if (!variants) return NO;
@@ -745,14 +748,28 @@ static BOOL RFAdjustExperiments(NSMutableDictionary *container, NSString *key, R
       changed = YES;
       continue;
     }
-    if (!prefs.followingSort && [name isEqualToString:kRFFollowingSortExperiment] &&
-        [RFString(RFDict(item)[@"id"]) isEqualToString:kRFAddedVariantId]) {
-      changed = YES;
-      continue;
+    if (!prefs.followingSort && [name isEqualToString:kRFFollowingSortExperiment]) {
+      NSString *identifier = RFString(RFDict(item)[@"id"]);
+      if ([identifier isEqualToString:kRFAddedVariantId]) {
+        changed = YES;
+        continue;
+      }
+      NSDictionary *switched = RFDict([NSUserDefaults.standardUserDefaults dictionaryForKey:kRFSwitchedSortVariantKey]);
+      if (identifier && [RFString(switched[@"id"]) isEqualToString:identifier] && RFString(switched[@"name"]) &&
+          [RFString(RFDict(item)[@"name"]) isEqualToString:kRFFollowingSortVariant]) {
+        NSMutableDictionary *variant = [RFDict(item) mutableCopy];
+        variant[@"name"] = switched[@"name"];
+        item = variant;
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:kRFSwitchedSortVariantKey];
+        changed = YES;
+      }
     }
     if (prefs.followingSort && [name isEqualToString:kRFFollowingSortExperiment]) {
       hasSort = YES;
-      if (![RFString(RFDict(item)[@"name"]) isEqualToString:kRFFollowingSortVariant]) {
+      NSString *original = RFString(RFDict(item)[@"name"]), *identifier = RFString(RFDict(item)[@"id"]);
+      if (![original isEqualToString:kRFFollowingSortVariant]) {
+        if (original && identifier && ![identifier isEqualToString:kRFAddedVariantId])
+          [NSUserDefaults.standardUserDefaults setObject:@{@"id" : identifier, @"name" : original} forKey:kRFSwitchedSortVariantKey];
         NSMutableDictionary *variant = [RFDict(item) mutableCopy];
         variant[@"name"] = kRFFollowingSortVariant;
         item = variant;

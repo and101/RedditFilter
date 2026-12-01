@@ -405,11 +405,12 @@ static BOOL RFIsAPIHost(NSString *host) {
   os_unfair_lock_unlock(&globalPrefsLock);
   NSString *operation = completionHandler && RFIsAPIHost(host) ? RFOperationName(request) : nil;
 
-  // Sort Following: Top, which Reddit's own menu doesn't have, is asked for here (FollowingSort.x).
+  // Sort Following: the sorts Reddit's own menu doesn't have are asked for here (FollowingSort.x).
   // Before anything else sees the request, so a kept Following page is kept for the sort it's really in.
   if (prefs.followingSort && [operation isEqualToString:@"FollowingFeed"]) {
-    NSString *topTime = RFFollowingTopTime();
-    if (topTime) request = RFFeedRequestInSort(request, @"TOP", topTime) ?: request;
+    NSString *time = nil;
+    NSString *sort = RFFollowingAddedSort(&time);
+    if (sort) request = RFFeedRequestInSort(request, sort, time) ?: request;
   }
 
   // Clean share links: Reddit turns the link being shared into a /s/ short link tied to the account.

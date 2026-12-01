@@ -136,10 +136,21 @@ int main(void) {
           @"Take the added sort experiment out of the cache when turned off");
     Check(RFFilteredResponseData([NSJSONSerialization dataWithJSONObject:sortControl options:0 error:NULL], @"GetAllExperimentVariants", nsfw) == nil,
           @"Leave the server's own sort experiment alone when turned off");
+    // On, then off: the app's cache still has the server's variant switched to "enabled".
+    NSDictionary *switchedCache = @{@"variants": @[sortSwitched]};
+    NSDictionary *restoredCache = [NSJSONSerialization JSONObjectWithData:RFCachedExperimentsForPrefs([NSJSONSerialization dataWithJSONObject:switchedCache options:0 error:NULL], nsfw) options:0 error:NULL];
+    Check([restoredCache[@"variants"][0][@"name"] isEqual:@"control_1"] && [restoredCache[@"variants"][0][@"id"] isEqual:@"7"],
+          @"Put the server's own sort variant back in the cache when turned off");
+    Check(RFCachedExperimentsForPrefs([NSJSONSerialization dataWithJSONObject:switchedCache options:0 error:NULL], nsfw) == nil,
+          @"Put it back only once (a later \"enabled\" is the server's own)");
     NSMutableURLRequest *followingRequest2 = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]];
     followingRequest2.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"operationName": @"FollowingFeed", @"variables": @{@"sort": @"NEW", @"after": @"x"}} options:0 error:NULL];
     NSDictionary *topVars = [NSJSONSerialization JSONObjectWithData:RFFeedRequestInSort(followingRequest2, @"TOP", @"WEEK").HTTPBody options:0 error:NULL][@"variables"];
     Check([topVars isEqual:(@{@"sort": @"TOP", @"time": @"WEEK", @"after": @"x"})], @"Ask Following for Top this week");
+    NSMutableURLRequest *timedRequest = [followingRequest2 mutableCopy];
+    timedRequest.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"variables": @{@"sort": @"TOP", @"time": @"DAY"}} options:0 error:NULL];
+    NSDictionary *hotVars = [NSJSONSerialization JSONObjectWithData:RFFeedRequestInSort(timedRequest, @"HOT", nil).HTTPBody options:0 error:NULL][@"variables"];
+    Check([hotVars isEqual:(@{@"sort": @"HOT"})], @"Ask Following for Hot, without a time range");
     Check(RFFeedRequestInSort([NSURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]], @"TOP", @"WEEK") == nil,
           @"Leave a request without a body alone");
 

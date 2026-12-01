@@ -99,7 +99,7 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/home,icon_home", NO},
     {kRedditFilterSwipePosts, @"Swipe posts", @"Upvote, downvote or save from a feed",
      @"rpl3/swipeLeft,rpl3/upvote,icon_upvote", NO},
-    {kRedditFilterFollowingSort, @"Sort Following", @"Sort by Best, New or Top",
+    {kRedditFilterFollowingSort, @"Sort Following", @"Sort by Hot, Top and more",
      @"rpl3/sort,icon_sort", NO},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);

@@ -60,8 +60,8 @@ BOOL RFIsTrackerURL(NSURL *url);
 // shorten, without tracking. Returns nil if the request isn't one RedditFilter recognises.
 NSData *RFLocalShareURLResponse(NSURLRequest *request);
 
-// Sort Following's Top: the same feed request asked for in another sort ("TOP") and time ("WEEK", "ALL"
-// and so on; nil leaves it out). nil if the request has no variables to change.
+// Sort Following: the same feed request asked for in another sort ("HOT", "TOP") and time ("WEEK",
+// "ALL" and so on; nil leaves it out). nil if the request has no variables to change.
 NSURLRequest *RFFeedRequestInSort(NSURLRequest *request, NSString *sort, NSString *time);
 
 // Filters a GraphQL response. Returns the new response bytes, or nil when the
