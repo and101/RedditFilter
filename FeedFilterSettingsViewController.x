@@ -648,7 +648,7 @@ static NSString *RFFooterText(id settings, NSInteger section) {
     case RFSectionAbout: return @"Based on original work by level3tjg and NicholasBly.";
     case RFSectionHome:
       return @"Reddit opens Home on the tab you last used. \"Start on Following\" opens it on Following every time.\n\n"
-             @"\"Sort Following\" adds a sort menu to the Following tab.";
+             @"Restart Reddit after changing \"Sort Following\".";
     case RFSectionPrivacy:
       return @"Reddit's share links (…/s/…) are tied to your account, so Reddit can link everyone who opens one back "
              @"to you. \"Clean share links\" shares the plain link instead.\n\n\"Block trackers\" stops known "
