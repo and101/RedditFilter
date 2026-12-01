@@ -11,6 +11,8 @@ static NSString *const kRFArchiveURL = @"https://arctic-shift.photon-reddit.com/
 static const NSUInteger kRFArchiveBatch = 500;
 // How long a page waits for the archive before it's shown as Reddit sent it.
 static const double kRFArchiveDeadline = 4.0;
+// A search for a user's posts or comments that has waited this long behind others isn't sent.
+static const double kRFArchiveSearchQueueLimit = 8.0;
 
 #pragma mark - Reddit's answer
 
@@ -57,9 +59,15 @@ static NSString *RFArchiveMissingName(NSDictionary *node) {
   NSString *name = node[@"id"];
   if (![name isKindOfClass:NSString.class] || ![name hasPrefix:comment ? @"t1_" : @"t3_"] || name.length < 4) return nil;
   BOOL removed = [node[@"removedByCategory"] isKindOfClass:NSString.class] || (comment && [node[@"isRemoved"] isEqual:@YES]);
-  // A post its author deleted comes without an author instead (and often "[deleted by user]" for its
-  // title). Its title is replaced too, so a post is looked up even when it has text.
-  if (!comment) return removed || ![node[@"authorInfo"] isKindOfClass:NSDictionary.class] ? name : nil;
+  // A post its author deleted comes as a DeletedSubredditPost, or with its author sent as null (and often
+  // "[deleted by user]" for its title). Only a full post says so: a reference to a post (such as the
+  // one a comments answer holds, with just its ID) has no author field at all, and is left alone. Its
+  // title is replaced too, so a post is looked up even when it has text.
+  if (!comment) {
+    BOOL deleted = [node[@"__typename"] isEqual:@"DeletedSubredditPost"] ||
+                   (node[@"authorInfo"] == NSNull.null && [node[@"title"] isKindOfClass:NSString.class]);
+    return removed || deleted ? name : nil;
+  }
   NSDictionary *content = node[@"content"];
   NSString *markdown = [content isKindOfClass:NSDictionary.class] ? content[@"markdown"] : nil;
   if (removed) return RFArchiveIsPlaceholder(markdown) ? name : nil;
@@ -615,6 +623,7 @@ void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary<
   NSMutableDictionary *found = [NSMutableDictionary dictionary];
   NSMutableArray *comments = [NSMutableArray array], *posts = [NSMutableArray array];
   for (NSString *name in names) {
+    if (![name isKindOfClass:NSString.class] || name.length < 4 || !([name hasPrefix:@"t1_"] || [name hasPrefix:@"t3_"])) continue;
     id cached = [RFArchiveCache() objectForKey:name];
     if ([cached isKindOfClass:NSDictionary.class]) found[name] = cached;
     else if (!cached) [[name hasPrefix:@"t3_"] ? posts : comments addObject:name];
@@ -682,24 +691,40 @@ void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, do
   components.queryItems = query;
   NSURL *url = components.URL;
   if (!url) return completion(nil);
+  NSDate *queued = [NSDate date];
   dispatch_async(searches, ^{
+    // Waited too long behind other searches (the page has been shown without it by now), or the archive
+    // has said to wait since: not sent.
+    if (-queued.timeIntervalSinceNow > kRFArchiveSearchQueueLimit || RFArchiveWaiting()) return completion(nil);
     dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    NSObject *lock = [NSObject new];
     __block NSArray *result = nil;
-    RFArchiveSearchOnce(url, ^(NSArray *items, NSInteger status) {
-      if (items || status != 422) {
+    __block BOOL done = NO;
+    void (^settle)(NSArray *) = ^(NSArray *items) {
+      @synchronized(lock) {
+        if (done) return;
+        done = YES;
         result = items;
-        dispatch_semaphore_signal(finished);
-        return;
       }
-      // Busy: once more, a moment later.
+      dispatch_semaphore_signal(finished);
+    };
+    RFArchiveSearchOnce(url, ^(NSArray *items, NSInteger status) {
+      if (items || status != 422) return settle(items);
+      // Busy: once more, a moment later, unless it has said to wait since.
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (RFArchiveWaiting()) return settle(nil);
         RFArchiveSearchOnce(url, ^(NSArray *retried, NSInteger retriedStatus) {
-          result = retried;
-          dispatch_semaphore_signal(finished);
+          settle(retried);
         });
       });
     });
-    dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)));
-    completion(result);
+    // Each request gives up after kRFArchiveDeadline, so this is only a backstop. Whatever comes later
+    // is dropped, so the next search can't be handed this one's answer.
+    if (dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)))) settle(nil);
+    NSArray *items;
+    @synchronized(lock) {
+      items = result;
+    }
+    completion(items);
   });
 }

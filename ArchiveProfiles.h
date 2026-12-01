@@ -21,10 +21,10 @@ BOOL RFArchiveProfileIsHidden(NSData *data);
 // YES when a Comments answer (UserComments) lists none, as Reddit's answer for a hidden profile does.
 BOOL RFArchiveUserCommentsIsEmpty(NSData *data);
 
-// Remembers a hidden profile (from its Posts answer), so its Comments answer, which doesn't say, is
-// filled too. Names are compared ignoring case.
-void RFArchiveNoteHiddenProfile(NSString *username);
-BOOL RFArchiveIsHiddenProfile(NSString *username);
+// Remembers whether a profile is hidden from the account looking at it (from its Posts answer), so its
+// Comments answer, which doesn't say, is filled only while it is. Names are compared ignoring case.
+void RFArchiveNoteProfile(NSString *username, NSString *account, BOOL hidden);
+BOOL RFArchiveIsHiddenProfile(NSString *username, NSString *account);
 
 // The cursor RedditFilter hands out for the next page of archived items (older than `before`, seconds
 // since 1970), and back. A cursor that isn't one of these gives 0.
@@ -50,8 +50,8 @@ NSData *RFArchiveUserCommentsAnswer(NSArray<NSDictionary *> *comments, NSDiction
                                     NSString *nextCursor);
 
 // Deleted posts on profiles: the posts on a page of a profile's Posts answer (ProfileFeedSdui) and
-// the span of time they cover, as {"posts": set of "t3_…", "oldest": seconds, "newest": seconds}. nil
-// without post cards.
+// the span of time they cover, as {"posts": set of "t3_…", "oldest": seconds, "newest": seconds,
+// "hasNextPage": bool}. nil without post cards.
 NSDictionary *RFArchiveProfilePageSpan(NSData *data);
 
 // The archived posts within that span that aren't on the page, as "t3_…". (Including ones the request
@@ -64,9 +64,17 @@ NSArray<NSString *> *RFArchiveMissingProfilePosts(NSArray<NSDictionary *> *archi
 // hiding it, or Reddit not showing it here), so it isn't brought back. Nothing without an answer.
 NSSet<NSString *> *RFArchiveGonePosts(NSData *details, NSArray<NSString *> *candidates, NSArray<NSDictionary *> *archived);
 
-// The page with the archive's copies of those posts put back as post cards, each with a "Recovered"
-// tag, in date order. nil if nothing changed (or there's no community icon yet).
-NSData *RFArchiveProfileWithRecovered(NSData *data, NSArray<NSDictionary *> *posts, BOOL hideNSFW);
+// The page with the post cards of `cards` (a Posts answer made by RFArchiveProfilePostsAnswer, and
+// filtered) put back in date order. nil if nothing changed.
+NSData *RFArchiveProfileWithRecovered(NSData *data, NSData *cards);
+
+// Where each page of a profile ended, so the next page's search starts there and nothing between two
+// pages is missed: noted with the cursor Reddit gave for the next page, and read back with the cursor
+// that page is asked for with. 0 when unknown.
+void RFArchiveNotePageBoundary(NSString *username, NSString *account, NSString *nextCursor, double oldest);
+double RFArchivePageBoundary(NSString *username, NSString *account, NSString *cursor);
+// The cursor for the next page in a Posts answer, or nil.
+NSString *RFArchiveNextCursor(NSData *data);
 
 #ifdef __cplusplus
 }

@@ -41,8 +41,12 @@ int main(void) {
     Check(RFArchiveUserCommentsIsEmpty(noComments), @"See an empty Comments answer");
     Check(!RFArchiveUserCommentsIsEmpty(JSON(@{@"data" : @{@"redditorInfoByName" : @{@"comments" : @{@"edges" : @[ @{} ]}}}})),
           @"See a Comments answer with comments");
-    RFArchiveNoteHiddenProfile(@"Someone");
-    Check(RFArchiveIsHiddenProfile(@"someone") && !RFArchiveIsHiddenProfile(@"other"), @"Remember hidden profiles, ignoring case");
+    RFArchiveNoteProfile(@"Someone", @"t2_me", YES);
+    Check(RFArchiveIsHiddenProfile(@"someone", @"t2_me") && !RFArchiveIsHiddenProfile(@"other", @"t2_me"),
+          @"Remember hidden profiles, ignoring case");
+    Check(!RFArchiveIsHiddenProfile(@"someone", @"t2_other"), @"Remember hidden profiles per account");
+    RFArchiveNoteProfile(@"someone", @"t2_me", NO);
+    Check(!RFArchiveIsHiddenProfile(@"someone", @"t2_me"), @"Forget a hidden profile once it's public");
 
     // Cursors
     Check(RFArchiveCursorTime(RFArchiveCursor(1700000000)) == 1700000000, @"Read back the archive's own cursor");
@@ -149,10 +153,41 @@ int main(void) {
     Check([gone isEqual:([NSSet setWithArray:@[ @"t3_removed", @"t3_deleted", @"t3_between" ]])],
           [NSString stringWithFormat:@"Count removed, deleted and archive-marked posts as gone, not live or unknown ones: %@", gone]);
     Check(RFArchiveGonePosts(nil, candidates, archived).count == 0, @"Count nothing as gone without an answer");
-    NSData *withRecovered = RFArchiveProfileWithRecovered(page, @[ archived[0], archived[2] ], NO);
+    NSData *cards = RFArchiveProfilePostsAnswer(nil, @[ archived[0], archived[2] ], NO, nil);
+    NSData *withRecovered = RFArchiveProfileWithRecovered(page, cards);
     NSArray *order = [RFProfileEdgesForTest(withRecovered) valueForKeyPath:@"node.groupId"];
     Check([order isEqual:(@[ @"t3_newer", @"t3_new", NSNull.null, @"t3_between", @"t3_old" ])],
           [NSString stringWithFormat:@"Put recovered posts back in date order: %@", order]);
+
+    Check(RFArchiveProfileWithRecovered(page, nil) == nil && RFArchiveProfileWithRecovered(page, RFArchiveProfilePostsAnswer(nil, @[], NO, nil)) == nil,
+          @"Leave the page alone with no recovered cards");
+    Check([span[@"hasNextPage"] isEqual:@NO], @"See there's no next page");
+    NSMutableDictionary *more = [ProfileAnswer(@[ liveCard(@"t3_new", @"2023-11-20T00:00:00.000000+0000") ]) mutableCopy];
+    NSMutableDictionary *moreData = [more[@"data"] mutableCopy], *feed = [moreData[@"profileFeed"] mutableCopy], *moreElements = [feed[@"elements"] mutableCopy];
+    moreElements[@"pageInfo"] = @{@"hasNextPage" : @YES, @"endCursor" : @"next1"};
+    feed[@"elements"] = moreElements; moreData[@"profileFeed"] = feed; more[@"data"] = moreData;
+    Check([RFArchiveProfilePageSpan(JSON(more))[@"hasNextPage"] isEqual:@YES] && [RFArchiveNextCursor(JSON(more)) isEqual:@"next1"],
+          @"Read the next page's cursor");
+
+    // Archive answers that aren't what's expected don't crash
+    NSArray *odd = @[ NSNull.null, @"text", @{@"id" : NSNull.null}, @{@"id" : @"ok", @"created_utc" : @"1700000000"} ];
+    Check([RFArchiveMissingProfilePosts(odd, [NSSet set], 0, 0) isEqual:(@[ @"t3_ok" ])], @"Skip archive items that aren't posts");
+    Check(RFArchiveOldestTime(odd) == 1700000000, @"Read times from strings too, and skip the rest");
+    Check([Parse(RFArchiveProfilePostsAnswer(nil, odd, NO, nil))[@"data"][@"profileFeed"][@"elements"][@"edges"] count] == 0,
+          @"Make no cards from items without a title");
+    Check([Parse(RFArchiveUserCommentsAnswer(odd, @{}, nil))[@"data"][@"redditorInfoByName"][@"comments"][@"edges"] count] == 0,
+          @"Make no comments from items that aren't comments");
+    Check(RFArchiveGonePosts(JSON(@{@"data" : @{@"postsInfoByIds" : @[ NSNull.null, @"x" ]}}), @[ @"t3_a" ], odd).count == 0,
+          @"Skip details that aren't posts");
+
+    // Page boundaries
+    RFArchiveNotePageBoundary(@"Someone", @"t2_me", @"cursor2", 1700000000);
+    Check(RFArchivePageBoundary(@"someone", @"t2_me", @"cursor2") == 1700000000, @"Remember where a page ended, for the next one");
+    Check(RFArchivePageBoundary(@"someone", @"t2_me", @"cursor3") == 0 && RFArchivePageBoundary(@"someone", @"t2_other", @"cursor2") == 0 &&
+              RFArchivePageBoundary(@"someone", @"t2_me", nil) == 0,
+          @"Know no boundary for another page or account");
+    Check([RFArchiveMissingProfilePosts(archived, span[@"posts"], 0, 1700438400) containsObject:@"t3_older"],
+          @"On the last page, look for missing posts older than the page too");
 
     NSLog(@"ArchiveProfiles tests passed");
   }

@@ -118,6 +118,13 @@ int main(void) {
     NSDictionary *unknownStub = @{@"__typename" : @"DeletedSubredditPost", @"id" : @"t3_unknown", @"title" : @"[deleted by user]"};
     NSData *details = JSON(@{@"data" : @{@"postsInfoByIds" : @[ authorless, deletedStub, unknownStub, @{@"__typename" : @"SubredditPost", @"id" : @"t3_ok", @"title" : @"Fine", @"authorInfo" : someone} ]}});
     Check([RFArchiveMissingNames(details) isEqual:(@[ @"t3_gone", @"t3_stub", @"t3_unknown" ])], @"Find posts their authors deleted");
+    NSData *reference = JSON(@{@"data" : @{@"postInfoById" : @{@"__typename" : @"SubredditPost", @"id" : @"t3_live", @"commentForest" : @{@"trees" : @[]}}}});
+    Check(RFArchiveMissingNames(reference).count == 0, @"Leave a reference to a post (no author field at all) alone");
+    __block BOOL answered = NO;
+    RFArchiveFetch(@[ @"t3", @"x", (id)NSNull.null, @"t5_abc" ], ^(NSDictionary *found) {
+      answered = found.count == 0;
+    });
+    Check(answered, @"Look up nothing for names that aren't posts or comments (and answer straight away)");
     NSDictionary *deletedCopies = @{
       @"t3_gone" : @{@"id" : @"gone", @"title" : @"Real title", @"selftext" : @"Text", @"author" : @"poster", @"author_fullname" : @"t2_p"},
       @"t3_stub" : @{@"id" : @"stub", @"title" : @"Stub title", @"selftext" : @""},

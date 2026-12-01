@@ -40,8 +40,11 @@ void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, do
 NSDictionary *RFArchiveRequestVariables(NSURLRequest *request) { return nil; }
 BOOL RFArchiveProfileIsHidden(NSData *data) { return NO; }
 BOOL RFArchiveUserCommentsIsEmpty(NSData *data) { return NO; }
-void RFArchiveNoteHiddenProfile(NSString *username) {}
-BOOL RFArchiveIsHiddenProfile(NSString *username) { return NO; }
+void RFArchiveNoteProfile(NSString *username, NSString *account, BOOL hidden) {}
+BOOL RFArchiveIsHiddenProfile(NSString *username, NSString *account) { return NO; }
+void RFArchiveNotePageBoundary(NSString *username, NSString *account, NSString *nextCursor, double oldest) {}
+double RFArchivePageBoundary(NSString *username, NSString *account, NSString *cursor) { return 0; }
+NSString *RFArchiveNextCursor(NSData *data) { return nil; }
 NSString *RFArchiveCursor(double before) { return nil; }
 double RFArchiveCursorTime(id cursor) { return 0; }
 double RFArchiveOldestTime(NSArray *items) { return 0; }
@@ -51,7 +54,7 @@ NSData *RFArchiveUserCommentsAnswer(NSArray *comments, NSDictionary *postTitles,
 NSDictionary *RFArchiveProfilePageSpan(NSData *data) { return nil; }
 NSArray *RFArchiveMissingProfilePosts(NSArray *archived, NSSet *shown, double oldest, double newest) { return @[]; }
 NSSet *RFArchiveGonePosts(NSData *details, NSArray *candidates, NSArray *archived) { return [NSSet set]; }
-NSData *RFArchiveProfileWithRecovered(NSData *data, NSArray *posts, BOOL hideNSFW) { return nil; }
+NSData *RFArchiveProfileWithRecovered(NSData *data, NSData *cards) { return nil; }
 
 // Browser login lives in LoginHelper.x, which isn't part of this test.
 NSString *RFPendingWebSession(void) { return nil; }

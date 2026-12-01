@@ -48,17 +48,26 @@ static NSMutableSet<NSString *> *RFArchiveHiddenProfiles(void) {
   return profiles;
 }
 
-void RFArchiveNoteHiddenProfile(NSString *username) {
-  if (![username isKindOfClass:NSString.class] || !username.length) return;
+// "account username": whether a profile hides its posts can depend on who's looking.
+static NSString *RFHiddenProfileKey(NSString *username, NSString *account) {
+  if (![username isKindOfClass:NSString.class] || !username.length) return nil;
+  return [NSString stringWithFormat:@"%@ %@", [account isKindOfClass:NSString.class] ? account : @"", username.lowercaseString];
+}
+
+void RFArchiveNoteProfile(NSString *username, NSString *account, BOOL hidden) {
+  NSString *key = RFHiddenProfileKey(username, account);
+  if (!key) return;
   @synchronized(RFArchiveHiddenProfiles()) {
-    [RFArchiveHiddenProfiles() addObject:username.lowercaseString];
+    if (hidden) [RFArchiveHiddenProfiles() addObject:key];
+    else [RFArchiveHiddenProfiles() removeObject:key];
   }
 }
 
-BOOL RFArchiveIsHiddenProfile(NSString *username) {
-  if (![username isKindOfClass:NSString.class] || !username.length) return NO;
+BOOL RFArchiveIsHiddenProfile(NSString *username, NSString *account) {
+  NSString *key = RFHiddenProfileKey(username, account);
+  if (!key) return NO;
   @synchronized(RFArchiveHiddenProfiles()) {
-    return [RFArchiveHiddenProfiles() containsObject:username.lowercaseString];
+    return [RFArchiveHiddenProfiles() containsObject:key];
   }
 }
 
@@ -181,8 +190,9 @@ static NSDictionary *RFPostCard(NSDictionary *post, NSString *icon) {
   }];
   NSString *text = RFString(post[@"selftext"]);
   if (text && !RFIsPlaceholder(text)) {
+    // All of it (the card shows three lines), so RedditFilter's keyword filter checks the whole text.
     NSString *preview = [RFUnescape(text) stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
-    if (preview.length > 300) preview = [preview substringToIndex:300];
+    if (preview.length > 10000) preview = [preview substringToIndex:10000];
     [cells addObject:@{@"__typename" : @"PreviewTextCell", @"id" : cellId(@"PreviewTextCell"), @"isRead" : @NO,
                        @"numberOfLines" : @3, @"text" : preview}];
   }
@@ -380,13 +390,20 @@ NSDictionary *RFArchiveProfilePageSpan(NSData *data) {
     if (time > newest) newest = time;
   }
   if (!posts.count || oldest == 0) return nil;
-  return @{@"posts" : posts, @"oldest" : @(oldest), @"newest" : @(newest)};
+  id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+  id pageInfo = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+  pageInfo = [pageInfo isKindOfClass:NSDictionary.class] ? pageInfo[@"profileFeed"] : nil;
+  pageInfo = [pageInfo isKindOfClass:NSDictionary.class] ? pageInfo[@"elements"] : nil;
+  pageInfo = [pageInfo isKindOfClass:NSDictionary.class] ? pageInfo[@"pageInfo"] : nil;
+  BOOL more = [pageInfo isKindOfClass:NSDictionary.class] && [pageInfo[@"hasNextPage"] isEqual:@YES];
+  return @{@"posts" : posts, @"oldest" : @(oldest), @"newest" : @(newest), @"hasNextPage" : @(more)};
 }
 
 NSArray<NSString *> *RFArchiveMissingProfilePosts(NSArray<NSDictionary *> *archived, NSSet<NSString *> *shown, double oldest, double newest) {
   NSMutableOrderedSet *missing = [NSMutableOrderedSet orderedSet];
   for (NSDictionary *post in archived) {
-    NSString *identifier = [post isKindOfClass:NSDictionary.class] ? RFString(post[@"id"]) : nil;
+    if (![post isKindOfClass:NSDictionary.class]) continue;
+    NSString *identifier = RFString(post[@"id"]);
     double created = [post[@"created_utc"] respondsToSelector:@selector(doubleValue)] ? [post[@"created_utc"] doubleValue] : 0;
     if (!identifier.length || created < oldest || (newest > 0 && created > newest)) continue;
     NSString *name = [@"t3_" stringByAppendingString:identifier];
@@ -428,22 +445,17 @@ NSSet<NSString *> *RFArchiveGonePosts(NSData *details, NSArray<NSString *> *cand
   return gone;
 }
 
-NSData *RFArchiveProfileWithRecovered(NSData *data, NSArray<NSDictionary *> *posts, BOOL hideNSFW) {
-  NSString *icon = RFCommunityIcon();
-  if (!data.length || !posts.count || !icon.length) return nil;
+NSData *RFArchiveProfileWithRecovered(NSData *data, NSData *cards) {
+  if (!data.length || !cards.length) return nil;
   NSMutableDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
   NSMutableArray *edges = (NSMutableArray *)RFProfileEdges(json);
-  if (![edges isKindOfClass:NSMutableArray.class]) return nil;
-  NSMutableArray *cards = [NSMutableArray array];
-  for (NSDictionary *post in posts) {
-    if (![post isKindOfClass:NSDictionary.class] || (hideNSFW && [post[@"over_18"] isEqual:@YES])) continue;
-    NSDictionary *card = RFPostCard(post, icon);
-    if (card) [cards addObject:@[ card, post[@"created_utc"] ?: @0 ]];
-  }
-  if (!cards.count) return nil;
+  NSArray *recovered = RFProfileEdges([NSJSONSerialization JSONObjectWithData:cards options:0 error:NULL]);
+  if (![edges isKindOfClass:NSMutableArray.class] || !recovered.count) return nil;
+  BOOL changed = NO;
   // Each goes before the first post on the page that's older, so the page stays newest first.
-  for (NSArray *entry in cards) {
-    double created = [entry[1] doubleValue];
+  for (id card in recovered) {
+    double created = 0;
+    if (!RFCardPost(card, &created)) continue;
     NSUInteger at = edges.count;
     for (NSUInteger i = 0; i < edges.count; i++) {
       double time = 0;
@@ -452,7 +464,43 @@ NSData *RFArchiveProfileWithRecovered(NSData *data, NSArray<NSDictionary *> *pos
         break;
       }
     }
-    [edges insertObject:entry[0] atIndex:at];
+    [edges insertObject:card atIndex:at];
+    changed = YES;
   }
-  return [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
+  return changed ? [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL] : nil;
+}
+
+#pragma mark - Page boundaries
+
+static NSMutableDictionary<NSString *, NSNumber *> *RFPageBoundaries(void) {
+  static NSMutableDictionary *boundaries;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ boundaries = [NSMutableDictionary dictionary]; });
+  return boundaries;
+}
+
+void RFArchiveNotePageBoundary(NSString *username, NSString *account, NSString *nextCursor, double oldest) {
+  NSString *key = RFHiddenProfileKey(username, account);
+  if (!key || ![nextCursor isKindOfClass:NSString.class] || !nextCursor.length || oldest <= 0) return;
+  @synchronized(RFPageBoundaries()) {
+    if (RFPageBoundaries().count > 200) [RFPageBoundaries() removeAllObjects];
+    RFPageBoundaries()[[key stringByAppendingFormat:@" %@", nextCursor]] = @(oldest);
+  }
+}
+
+double RFArchivePageBoundary(NSString *username, NSString *account, NSString *cursor) {
+  NSString *key = RFHiddenProfileKey(username, account);
+  if (!key || ![cursor isKindOfClass:NSString.class] || !cursor.length) return 0;
+  @synchronized(RFPageBoundaries()) {
+    return [RFPageBoundaries()[[key stringByAppendingFormat:@" %@", cursor]] doubleValue];
+  }
+}
+
+NSString *RFArchiveNextCursor(NSData *data) {
+  id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+  id info = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+  info = [info isKindOfClass:NSDictionary.class] ? info[@"profileFeed"] : nil;
+  info = [info isKindOfClass:NSDictionary.class] ? info[@"elements"] : nil;
+  info = [info isKindOfClass:NSDictionary.class] ? info[@"pageInfo"] : nil;
+  return [info isKindOfClass:NSDictionary.class] ? RFString(info[@"endCursor"]) : nil;
 }
