@@ -345,7 +345,10 @@ static void RFArchiveLivePost(NSURLSession *session, NSURLRequest *signedIn, NSD
     waiting = [NSMutableDictionary dictionary];
   });
   NSString *communityId = community[@"id"], *name = community[@"name"];
-  NSString *key = [NSString stringWithFormat:@"%@|%@", RFFeedAccount(signedIn) ?: @"", communityId];
+  NSString *account = RFFeedAccount(signedIn);
+  // Without knowing the account, nothing is shared or kept (the live post says whether it has joined).
+  NSString *key = account.length ? [NSString stringWithFormat:@"%@|%@", account, communityId] : [NSUUID UUID].UUIDString;
+  BOOL keep = account.length > 0;
   NSObject *lock = [NSObject new];
   __block BOOL answered = NO;
   void (^answerOnce)(NSDictionary *) = ^(NSDictionary *post) {
@@ -376,10 +379,14 @@ static void RFArchiveLivePost(NSURLSession *session, NSURLRequest *signedIn, NSD
     @synchronized(waiting) {
       blocks = waiting[key];
       [waiting removeObjectForKey:key];
-      if (post) {
-        if (found.count >= 50) [found removeAllObjects];
+      // Old entries go, so neither grows for good.
+      for (NSString *old in [failedAt allKeys])
+        if (-failedAt[old].timeIntervalSinceNow >= 300) [failedAt removeObjectForKey:old];
+      if (found.count >= 50) [found removeAllObjects];
+      if (post && keep) {
         found[key] = @{@"post" : post, @"at" : [NSDate date]};
-      } else if (redditAnswered) {
+        [failedAt removeObjectForKey:key];
+      } else if (!post && redditAnswered && keep) {
         failedAt[key] = [NSDate date];
       }
     }
@@ -389,6 +396,77 @@ static void RFArchiveLivePost(NSURLSession *session, NSURLRequest *signedIn, NSD
     // Tried in turn, up to three: the newest can already be removed.
     RFArchiveTryLivePost(session, signedIn, names.count > 3 ? [names subarrayWithRange:NSMakeRange(0, 3)] : names, 0, communityId, NO, finish);
   });
+}
+
+// Whether a post its author deleted is shown whole: decided once per account and post (for a while),
+// from the archive's copy and a live post of its community, with one deadline, so its post and comments
+// answers agree (the whole post, or the pinned comment, never both or neither). Calls done with the
+// archive's copy (nil when it has none in time) and the live post (nil unless it can be made whole).
+static void RFArchiveDeletedPostDecision(NSURLSession *session, NSURLRequest *request, NSData *data, NSString *postName,
+                                         NSDictionary *community, void (^done)(NSDictionary *copy, NSDictionary *livePost)) {
+  static NSMutableDictionary<NSString *, NSDictionary *> *decided; // {key: {copy?, live?, at}}
+  static NSMutableDictionary<NSString *, NSMutableArray *> *waiting;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    decided = [NSMutableDictionary dictionary];
+    waiting = [NSMutableDictionary dictionary];
+  });
+  NSString *account = RFFeedAccount(request);
+  NSString *key = account.length ? [NSString stringWithFormat:@"%@|%@", account, postName] : [NSUUID UUID].UUIDString;
+  BOOL keep = account.length > 0;
+  void (^hand)(NSDictionary *) = ^(NSDictionary *decision) {
+    done(decision[@"copy"], decision[@"live"]);
+  };
+  @synchronized(waiting) {
+    NSDictionary *kept = decided[key];
+    if (kept && -[kept[@"at"] timeIntervalSinceNow] < 600) return hand(kept);
+    BOOL first = !waiting[key];
+    if (first) waiting[key] = [NSMutableArray array];
+    [waiting[key] addObject:hand];
+    if (!first) return;
+  }
+  NSObject *lock = [NSObject new];
+  __block NSDictionary *copy = nil, *livePost = nil;
+  __block BOOL settled = NO;
+  void (^settle)(void) = ^{
+    NSDictionary *decisionCopy, *decisionLive;
+    @synchronized(lock) {
+      if (settled) return;
+      settled = YES;
+      decisionCopy = copy;
+      decisionLive = RFArchiveCanShowWhole(data, copy, livePost) ? livePost : nil;
+    }
+    NSMutableDictionary *decision = [NSMutableDictionary dictionaryWithObject:[NSDate date] forKey:@"at"];
+    if (decisionCopy) decision[@"copy"] = decisionCopy;
+    if (decisionLive) decision[@"live"] = decisionLive;
+    NSArray *blocks;
+    @synchronized(waiting) {
+      blocks = waiting[key];
+      [waiting removeObjectForKey:key];
+      for (NSString *old in [decided allKeys])
+        if (-[decided[old][@"at"] timeIntervalSinceNow] >= 600) [decided removeObjectForKey:old];
+      if (keep) decided[key] = decision;
+    }
+    for (void (^block)(NSDictionary *) in blocks) block(decision);
+  };
+  dispatch_group_t group = dispatch_group_create();
+  dispatch_group_enter(group);
+  RFArchiveFetch(@[ postName ], ^(NSDictionary *found) {
+    @synchronized(lock) {
+      if (!settled) copy = [found[postName] isKindOfClass:NSDictionary.class] ? found[postName] : nil;
+    }
+    dispatch_group_leave(group);
+  });
+  dispatch_group_enter(group);
+  RFArchiveLivePost(session, request, community, ^(NSDictionary *post) {
+    @synchronized(lock) {
+      if (!settled) livePost = post;
+    }
+    dispatch_group_leave(group);
+  });
+  dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), settle);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), settle);
 }
 
 extern "C" NSString *RFPendingWebSession(void);
@@ -657,25 +735,34 @@ static BOOL RFIsAPIHost(NSString *host) {
       if (!missing.count) return appHandler(data, response, error);
       // Handed back on the queue the app expects it on.
       NSOperationQueue *queue = NSOperationQueue.currentQueue;
-      // The archive's copies and, for a post its author deleted, a live post of its community, at the
-      // same time. Both give up on their own after a few seconds.
+      // The archive's copies and, for a post its author deleted, whether it's shown whole (decided once
+      // for its post and comments answers). Both give up on their own after a few seconds.
       NSDictionary *community = RFArchiveDeletedPostCommunity(data);
+      NSString *deletedName = [missing containsObject:community[@"post"]] ? community[@"post"] : nil;
       dispatch_group_t group = dispatch_group_create();
-      __block NSDictionary *found = nil, *livePost = nil;
+      __block NSDictionary *found = nil, *deletedCopy = nil, *livePost = nil;
       dispatch_group_enter(group);
       RFArchiveFetch(missing, ^(NSDictionary *archived) {
         found = archived;
         dispatch_group_leave(group);
       });
-      if (community) {
+      if (deletedName) {
         dispatch_group_enter(group);
-        RFArchiveLivePost(session, request, community, ^(NSDictionary *post) {
+        RFArchiveDeletedPostDecision(session, request, data, deletedName, community, ^(NSDictionary *copy, NSDictionary *post) {
+          deletedCopy = copy;
           livePost = post;
           dispatch_group_leave(group);
         });
       }
       dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSData *restored = RFArchiveRestoredPostPage(data, found, firstCommentsPage, livePost);
+        if (deletedName) {
+          // The deleted post's copy is the shared decision's, whatever this answer's own lookup found.
+          NSMutableDictionary *all = [found mutableCopy] ?: [NSMutableDictionary dictionary];
+          if (deletedCopy) all[deletedName] = deletedCopy;
+          else [all removeObjectForKey:deletedName];
+          found = all;
+        }
+        NSData *restored = RFArchiveRestoredPostPage(data, found, firstCommentsPage, livePost, [operation isEqualToString:@"PostInfoById"]);
         // What came back hasn't been through the filters (keywords, hidden scores and the rest).
         if (restored) restored = RFFilteredResponseData(restored, operation, prefs) ?: restored;
         void (^hand)(void) = ^{

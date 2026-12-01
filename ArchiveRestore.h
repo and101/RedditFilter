@@ -24,12 +24,19 @@ NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *>
 // archived copy as a pinned first comment there (its own page can't be filled in).
 NSData *RFArchiveRestoredPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage);
 
-// The same, with a live post of a deleted post's community (from RFArchiveLivePostTemplate): a post its
-// author deleted is then shown whole on its own page (PostInfoById), copied from it, and gets no pinned
-// comment. nil livePost works as RFArchiveRestoredPage.
-NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage, NSDictionary *livePost);
+// The same, with a live post of a deleted post's community (from RFArchiveLivePostTemplate), for a post
+// RFArchiveCanShowWhole said yes to: the post answer (PostInfoById, postAnswer YES) then has the post
+// made whole, copied from it, and neither answer gets the pinned comment. nil livePost works as
+// RFArchiveRestoredPage.
+NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage, NSDictionary *livePost,
+                                  BOOL postAnswer);
 
-// For a post page's answer about a post its author deleted: its community, as {id: "t5_…", name}. nil
+// Whether the post its author deleted in a post page's answer can be made whole from the archive's
+// copy and the live post. Decided once per post, so its two answers agree.
+BOOL RFArchiveCanShowWhole(NSData *data, NSDictionary *copy, NSDictionary *livePost);
+
+// For a post page's answer about a post its author deleted: its community, as {id: "t5_…", name, post:
+// the post's full name}. nil
 // for any other answer.
 NSDictionary<NSString *, NSString *> *RFArchiveDeletedPostCommunity(NSData *data);
 

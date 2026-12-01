@@ -34,7 +34,8 @@ void RFScreenRestoreForgetComments(void) {}
 NSArray<NSString *> *RFArchiveMissingNames(NSData *data) { return @[]; }
 NSData *RFArchiveRestored(NSData *data, NSDictionary *archived) { return nil; }
 NSData *RFArchiveRestoredPage(NSData *data, NSDictionary *archived, BOOL firstPage) { return nil; }
-NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary *archived, BOOL firstPage, NSDictionary *livePost) { return nil; }
+NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary *archived, BOOL firstPage, NSDictionary *livePost, BOOL postAnswer) { return nil; }
+BOOL RFArchiveCanShowWhole(NSData *data, NSDictionary *copy, NSDictionary *livePost) { return NO; }
 NSDictionary *RFArchiveDeletedPostCommunity(NSData *data) { return nil; }
 NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId) { return nil; }
 void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray *names)) { completion(nil); }

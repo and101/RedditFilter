@@ -203,9 +203,9 @@ int main(void) {
       @"createdAt" : @"2025-09-23T13:23:31.765000+0000", @"permalink" : @"/r/x/comments/del/deleted_by_user/", @"discussionType" : @"COMMENT",
       @"editedAt" : NSNull.null, @"suggestedCommentSort" : NSNull.null, @"isSelfPost" : @YES, @"url" : NSNull.null,
       @"subreddit" : @{@"__typename" : @"Subreddit", @"id" : @"t5_x", @"modPermissions" : NSNull.null, @"name" : @"x"}}}});
-    Check([RFArchiveDeletedPostCommunity(deletedPost) isEqual:(@{@"id" : @"t5_x", @"name" : @"x"})], @"Find the deleted post's community");
+    Check([RFArchiveDeletedPostCommunity(deletedPost) isEqual:(@{@"id" : @"t5_x", @"name" : @"x", @"post" : @"t3_del"})], @"Find the deleted post's community");
     Check(RFArchiveDeletedPostCommunity(liveAnswer) == nil && RFArchiveDeletedPostCommunity(data) == nil, @"Only for a deleted post");
-    NSData *wholeData = RFArchiveRestoredPostPage(deletedPost, deletedCopy, YES, livePost);
+    NSData *wholeData = RFArchiveRestoredPostPage(deletedPost, deletedCopy, YES, livePost, YES);
     NSDictionary *whole = Parse(wholeData)[@"data"][@"postInfoById"];
     Check([whole[@"__typename"] isEqual:@"SubredditPost"] && [whole[@"id"] isEqual:@"t3_del"] && [whole[@"title"] isEqual:@"Thermostat"] &&
               [whole[@"permalink"] isEqual:@"/r/x/comments/del/deleted_by_user/"] && [whole[@"commentCount"] isEqual:@18] &&
@@ -227,7 +227,7 @@ int main(void) {
     Check([whole[@"flair"][@"text"] isEqual:@"Recovered"], @"Badge it");
     NSMutableDictionary *linkless = [NSJSONSerialization JSONObjectWithData:deletedPost options:NSJSONReadingMutableContainers error:NULL];
     [linkless[@"data"][@"postInfoById"] removeObjectForKey:@"permalink"];
-    NSDictionary *linklessWhole = Parse(RFArchiveRestoredPostPage(JSON(linkless), deletedCopy, YES, livePost))[@"data"][@"postInfoById"];
+    NSDictionary *linklessWhole = Parse(RFArchiveRestoredPostPage(JSON(linkless), deletedCopy, YES, livePost, YES))[@"data"][@"postInfoById"];
     Check([linklessWhole[@"permalink"] isEqual:@"/r/x/comments/del/"] && [linklessWhole[@"url"] isEqual:@"https://www.reddit.com/r/x/comments/del/"],
           @"Make its link when Reddit leaves it out");
     NSString *wholeText = [[NSString alloc] initWithData:wholeData encoding:NSUTF8StringEncoding];
@@ -236,15 +236,37 @@ int main(void) {
     // The comments answer holds the post without its link.
     NSMutableDictionary *pageJSON = [NSJSONSerialization JSONObjectWithData:deletedPage options:NSJSONReadingMutableContainers error:NULL];
     [pageJSON[@"data"][@"postInfoById"] removeObjectForKey:@"permalink"];
-    Check(RFArchiveRestoredPostPage(JSON(pageJSON), deletedCopy, YES, livePost) == nil, @"Pin nothing in a comments answer without the post's link either");
+    Check(RFArchiveRestoredPostPage(JSON(pageJSON), deletedCopy, YES, livePost, NO) == nil, @"Pin nothing in a comments answer without the post's link either");
     NSArray *lockedTrees = Parse(deletedPage)[@"data"][@"postInfoById"][@"commentForest"][@"trees"];
-    Check(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, livePost) == nil && lockedTrees.count == 1,
+    Check(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, livePost, NO) == nil && lockedTrees.count == 1,
           @"Leave its comments answer as it is, without the pinned comment");
-    Check(Parse(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, nil))[@"data"][@"postInfoById"][@"commentForest"][@"trees"] != nil &&
-              [Parse(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, nil))[@"data"][@"postInfoById"][@"commentForest"][@"trees"] count] == 2,
+    Check(Parse(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, nil, NO))[@"data"][@"postInfoById"][@"commentForest"][@"trees"] != nil &&
+              [Parse(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, nil, NO))[@"data"][@"postInfoById"][@"commentForest"][@"trees"] count] == 2,
           @"Pin it as before without a live post");
-    Check(RFArchiveRestoredPostPage(deletedPost, @{@"t3_del" : @{@"id" : @"del", @"title" : @"[deleted by user]"}}, YES, livePost) == nil,
+    Check(RFArchiveRestoredPostPage(deletedPost, @{@"t3_del" : @{@"id" : @"del", @"title" : @"[deleted by user]"}}, YES, livePost, YES) == nil,
           @"Leave it deleted when the archive only has it deleted too");
+
+    // Review fixes: one decision for both answers, the post answer only, a whole template, and a link
+    // post whose archived copy has no author ID keeps its link.
+    Check(RFArchiveCanShowWhole(deletedPost, deletedCopy[@"t3_del"], livePost), @"Say a deleted post can be made whole");
+    Check(RFArchiveCanShowWhole(JSON(pageJSON), deletedCopy[@"t3_del"], livePost), @"Say the same from its comments answer, without the link");
+    Check(!RFArchiveCanShowWhole(deletedPost, @{@"id" : @"del", @"title" : @"[deleted by user]"}, livePost) &&
+              !RFArchiveCanShowWhole(deletedPost, deletedCopy[@"t3_del"], nil) && !RFArchiveCanShowWhole(liveAnswer, deletedCopy[@"t3_del"], livePost),
+          @"Say no without a usable copy, a live post or a deleted post");
+    NSMutableDictionary *namelessLive = [livePost mutableCopy];
+    NSMutableDictionary *namelessCommunity = [community mutableCopy];
+    namelessCommunity[@"name"] = NSNull.null;
+    namelessLive[@"subreddit"] = namelessCommunity;
+    Check(RFArchiveLivePostTemplate(JSON(@{@"data" : @{@"postInfoById" : namelessLive}}), @"t5_x") == nil, @"Not one whose community has no name");
+    NSMutableDictionary *forestless = [NSJSONSerialization JSONObjectWithData:deletedPage options:NSJSONReadingMutableContainers error:NULL];
+    [forestless[@"data"][@"postInfoById"] removeObjectForKey:@"commentForest"];
+    Check(RFArchiveRestoredPostPage(JSON(forestless), deletedCopy, YES, livePost, NO) == nil, @"Never make a comments answer's post whole");
+    NSDictionary *authorlessLink = @{@"t3_del" : @{@"id" : @"del", @"title" : @"Link only", @"selftext" : @"", @"is_self" : @NO,
+                                               @"url" : @"https://example.com/a", @"author" : @"[deleted]"}};
+    NSDictionary *authorlessWhole = Parse(RFArchiveRestoredPostPage(deletedPost, authorlessLink, YES, livePost, YES))[@"data"][@"postInfoById"];
+    Check(authorlessWhole[@"authorInfo"] == NSNull.null && [authorlessWhole[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nhttps://example.com/a"] &&
+              [authorlessWhole[@"title"] isEqual:@"Link only"],
+          [NSString stringWithFormat:@"Keep a link post's link when the archive has no author: %@", authorlessWhole[@"content"][@"markdown"]]);
 
     // With an icon, both get the badge with an icon by the name instead.
     RFArchiveSetBadgeIcon(@"data:image/png;base64,AAAA");

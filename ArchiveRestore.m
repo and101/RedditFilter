@@ -596,7 +596,8 @@ NSDictionary<NSString *, NSString *> *RFArchiveDeletedPostCommunity(NSData *data
   NSString *identifier = community[@"id"], *name = community[@"name"];
   if (![identifier isKindOfClass:NSString.class] || ![identifier hasPrefix:@"t5_"] || ![name isKindOfClass:NSString.class] || !name.length)
     return nil;
-  return @{@"id" : identifier, @"name" : name};
+  NSString *postName = [post[@"id"] isKindOfClass:NSString.class] ? post[@"id"] : @"";
+  return @{@"id" : identifier, @"name" : name, @"post" : postName};
 }
 
 NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId) {
@@ -609,6 +610,7 @@ NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId) {
   NSDictionary *community = post[@"subreddit"];
   // A whole post of that community, as Reddit shows a live one: its community in full, and nothing taken away.
   if (![community isKindOfClass:NSDictionary.class] || ![community[@"id"] isEqual:communityId] || community.count < 8 ||
+      ![community[@"name"] isKindOfClass:NSString.class] || ![community[@"name"] length] ||
       ![post[@"authorInfo"] isKindOfClass:NSDictionary.class] || ![post[@"outboundLink"] isKindOfClass:NSDictionary.class] ||
       [post[@"removedByCategory"] isKindOfClass:NSString.class] || [post[@"commentForest"] isKindOfClass:NSDictionary.class])
     return nil;
@@ -767,24 +769,30 @@ NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *>
 }
 
 NSData *RFArchiveRestoredPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage) {
-  return RFArchiveRestoredPostPage(data, archived, firstPage, nil);
+  return RFArchiveRestoredPostPage(data, archived, firstPage, nil, NO);
 }
 
-NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage, NSDictionary *livePost) {
+BOOL RFArchiveCanShowWhole(NSData *data, NSDictionary *copy, NSDictionary *livePost) {
+  if (!data.length || ![copy isKindOfClass:NSDictionary.class] || ![livePost isKindOfClass:NSDictionary.class]) return NO;
+  NSDictionary *deleted = RFArchiveDeletedPagePost([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]);
+  return deleted && RFArchiveRealPost(deleted, copy, livePost) != nil;
+}
+
+NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage, NSDictionary *livePost,
+                                  BOOL postAnswer) {
   if (!data.length || !archived.count) return nil;
   id json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
   if (!json) return nil;
   __block BOOL changed = RFArchiveDropDeletedPosts(json, archived);
-  // A post its author deleted, on its own page: with a live post of its community to copy, the post
-  // itself is made whole (the comments answer, which holds it too, is left as Reddit sent it, which
-  // keeps the comments locked). Without one, its archived copy is pinned as the first comment.
+  // A post its author deleted, on its own page: with a live post of its community to copy (only given
+  // when it can be made whole, the same for both answers), the post answer gets the whole post, and the
+  // comments answer, which holds the post too, is left as Reddit sent it (which keeps the comments
+  // locked). Without one, its archived copy is pinned as the first comment.
   NSDictionary *deleted = RFArchiveDeletedPagePost(json);
   NSDictionary *deletedCopy = [deleted[@"id"] isKindOfClass:NSString.class] ? archived[deleted[@"id"]] : nil;
-  // Decided the same way for both answers (the comments one doesn't have the post's link).
-  NSString *deletedTitle = [deletedCopy isKindOfClass:NSDictionary.class] && [deletedCopy[@"title"] isKindOfClass:NSString.class] ? deletedCopy[@"title"] : nil;
-  BOOL makeWhole = deleted && livePost && deletedTitle.length && ![deletedTitle isEqualToString:@"[deleted by user]"];
-  if (makeWhole) {
-    NSDictionary *realPost = deleted[@"commentForest"] ? nil : RFArchiveRealPost(deleted, deletedCopy, livePost);
+  NSDictionary *realPost = nil;
+  if (deleted && livePost && [deletedCopy isKindOfClass:NSDictionary.class]) {
+    realPost = postAnswer && !deleted[@"commentForest"] ? RFArchiveRealPost(deleted, deletedCopy, livePost) : nil;
     if (realPost) {
       json[@"data"][@"postInfoById"] = realPost;
       changed = YES;
@@ -794,6 +802,7 @@ NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDicti
   }
   RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
     if ([item[@"__typename"] isEqual:@"DeletedSubredditPost"]) return; // nothing to fill in
+    if (item == realPost) return; // made whole already (its author can be null, which looks deleted)
     NSString *name = RFArchiveMissingName(item);
     NSDictionary *copy = name ? archived[name] : nil;
     if (![copy isKindOfClass:NSDictionary.class]) return;
