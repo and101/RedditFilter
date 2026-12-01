@@ -104,6 +104,11 @@ UpdatePostSaveState
 GetAllExperimentVariants
 experimentVariants
 ios_home_feed_defer_query
+# Following sort: Reddit's own sort menu on the Following tab, given to the account (JSONFilter.m)
+ios_for_you_following_sort_dropdown
+# Following sort's Top (FollowingSort.x): the Following tab, its sort menu and its feed's list
+feed-chip-id.following
+reddit_feed__content_view_following_surface
 # Browser login (Tweak.xm)
 /auth/v2/login/password
 /auth/v2/oauth/access-token/session

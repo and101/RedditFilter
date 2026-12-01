@@ -17,6 +17,7 @@
 #import "Redgifs.h"
 #import "SwipeCollapse.h"
 #import "FeedSwipe.h"
+#import "FollowingSort.h"
 #import "SavedPosts.h"
 
 #pragma mark - Preferences
@@ -45,6 +46,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.redgifsHD = [defaults boolForKey:kRedditFilterRedgifsHD];
   prefs.redgifsHDWiFiOnly = [defaults boolForKey:kRedditFilterRedgifsHDWiFiOnly];
   prefs.cleanShareLinks = [defaults boolForKey:kRedditFilterCleanShareLinks];
+  prefs.followingSort = [defaults boolForKey:kRedditFilterFollowingSort];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
   // Keep feed position: the kept posts were filtered with the old settings, so a change forgets them
   // (otherwise posts the new settings hide could come back). Not at launch, only when they change.
@@ -403,6 +405,13 @@ static BOOL RFIsAPIHost(NSString *host) {
   os_unfair_lock_unlock(&globalPrefsLock);
   NSString *operation = completionHandler && RFIsAPIHost(host) ? RFOperationName(request) : nil;
 
+  // Sort Following: Top, which Reddit's own menu doesn't have, is asked for here (FollowingSort.x).
+  // Before anything else sees the request, so a kept Following page is kept for the sort it's really in.
+  if (prefs.followingSort && [operation isEqualToString:@"FollowingFeed"]) {
+    NSString *topTime = RFFollowingTopTime();
+    if (topTime) request = RFFeedRequestInSort(request, @"TOP", topTime) ?: request;
+  }
+
   // Clean share links: Reddit turns the link being shared into a /s/ short link tied to the account.
   // Answer here with the plain link instead, so the request never reaches Reddit.
   if (prefs.cleanShareLinks && [operation isEqualToString:@"CreateShareUrl"]) {
@@ -632,7 +641,7 @@ BOOL RFCleanCachedExperiments(void) {
     NSString *support = [container stringByAppendingPathComponent:@"Library/Application Support"];
     for (NSString *account in [fm contentsOfDirectoryAtPath:support error:nil]) {
       NSString *path = [[support stringByAppendingPathComponent:account] stringByAppendingPathComponent:@"ExperimentVariants"];
-      NSData *cleaned = RFCachedExperimentsWithoutAdLeaks([NSData dataWithContentsOfFile:path]);
+      NSData *cleaned = RFCachedExperimentsForPrefs([NSData dataWithContentsOfFile:path], globalPrefs);
       if (cleaned && [cleaned writeToFile:path options:NSDataWritingAtomic error:nil]) removed = YES;
     }
   }
@@ -699,6 +708,7 @@ BOOL RFCleanCachedExperiments(void) {
     kRedditFilterExtraCards : @NO,
     kRedditFilterRefreshPill : @NO,
     kRedditFilterStartOnFollowing : @NO,
+    kRedditFilterFollowingSort : @NO,
     kRedditFilterKeywordComments : @NO,
     kRedditFilterKeywordCommentReplies : @YES,
     kRedditFilterRedgifsDirect : @NO,
@@ -717,7 +727,7 @@ BOOL RFCleanCachedExperiments(void) {
     kRedditFilterBlockTrackers : @NO,
   }];
   RFReloadPreferences();
-  if (globalPrefs.promoted) RFCleanCachedExperiments();
+  if (globalPrefs.promoted || globalPrefs.followingSort) RFCleanCachedExperiments();
 
   %init;
   %init(SwiftClasses, Post = CoreClass(@"Post"), Comment = CoreClass(@"Comment"));

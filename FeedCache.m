@@ -19,6 +19,7 @@
 static NSString *const kRFCacheAccount = @"account";
 static NSString *const kRFCacheKey = @"key"; // a community feed: "name|SORT", name lowercased
 static NSString *const kRFCacheCursor = @"cursor"; // the next page's cursor
+static NSString *const kRFCacheSort = @"sort"; // Following: "SORT|TIME" it was asked for in
 static NSString *const kRFCacheEdges = @"edges";
 static NSString *const kRFCachePosition = @"position"; // post at the top of the screen when left
 static NSString *const kRFCacheOffset = @"offset"; // how far into that post you'd scrolled (points)
@@ -478,6 +479,7 @@ static const struct {
 };
 static const NSInteger kRFHomeFeed = 0; // For You; Latest is Home's feed in another sort
 static const NSInteger kRFLatestFeed = 1;
+static const NSInteger kRFFollowingFeed = 2;
 static const NSInteger kRFPopularFeed = 3;
 static const NSInteger kRFCommunityFeed = 4;
 enum { kRFFeedCount = sizeof(kRFFeeds) / sizeof(kRFFeeds[0]) };
@@ -799,6 +801,10 @@ NSData *RFFeedCachePageFrom(NSString *operation, NSURLRequest *request, NSData *
     if (!community.length) return nil;
     key = [NSString stringWithFormat:@"%@|%@", community, RFString(variables[@"sort"]) ?: @""];
   }
+  // Following can be sorted (Reddit's own menu, see Following sort): kept for one sort at a time.
+  NSString *sort = feed == kRFFollowingFeed ? [NSString stringWithFormat:@"%@|%@", RFString(variables[@"sort"]) ?: @"BEST",
+                                                                        RFString(variables[@"time"]) ?: @""]
+                                            : nil;
 
   os_unfair_lock_lock(&gLock);
   NSDictionary *cache = RFFeedCacheLocked(feed);
@@ -821,6 +827,8 @@ NSData *RFFeedCachePageFrom(NSString *operation, NSURLRequest *request, NSData *
              [RFString(cache[kRFCacheKey]) isEqualToString:key];
     if (!after) gFeeds[feed].armedName = nil;
   }
+  // Following only in the sort it was kept in. (Kept before sorts were noted: taken as the default, Best.)
+  if (sort) replay = replay && [(RFString(cache[kRFCacheSort]) ?: @"BEST|") isEqualToString:sort];
   os_unfair_lock_unlock(&gLock);
 
   NSData *replayed = nil;
@@ -852,9 +860,11 @@ NSData *RFFeedCachePageFrom(NSString *operation, NSURLRequest *request, NSData *
     });
   }
   if (after && feed == kRFCommunityFeed && ![RFString(cache[kRFCacheKey]) isEqualToString:key]) return replayed;
+  if (after && sort && ![(RFString(cache[kRFCacheSort]) ?: @"BEST|") isEqualToString:sort]) return replayed;
   NSMutableDictionary *updated = [RFFeedCacheAddingPage(cache, account, after, replayed ?: page) mutableCopy];
   if (!updated) return replayed;
   if (key) updated[kRFCacheKey] = key;
+  if (sort) updated[kRFCacheSort] = sort;
 
   os_unfair_lock_lock(&gLock);
   // A page that arrived meanwhile wins; this one is dropped from the kept feed (it's still shown). Turned

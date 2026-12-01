@@ -34,6 +34,7 @@ static NSString *const kRFBackupSettingKeys[] = {
     kRedditFilterExtraCards,
     kRedditFilterRefreshPill,
     kRedditFilterStartOnFollowing,
+    kRedditFilterFollowingSort,
     kRedditFilterKeywordComments,
     kRedditFilterKeywordCommentReplies,
     kRedditFilterRedgifsDirect,

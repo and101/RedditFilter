@@ -330,6 +330,38 @@ int main(void) {
     Check(saved_(@"PopularFeed.json") && !saved_(@"PopularFeed.json")[@"position"], @"Popular's replay was saved without its place");
     Check([saved_(@"HomeFeed.json")[@"position"] isEqual:@"t3_y"], @"A feed with its list on screen gets its new place");
 
+    // Following sorted with Reddit's menu (Following sort): only brought back in the sort it was kept in.
+    NSString *sortedDirectory = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                                                            [NSString stringWithFormat:@"feedcache-%@", NSUUID.UUID.UUIDString]];
+    NSURLRequest *(^followingIn)(NSString *) = ^NSURLRequest *(NSString *sort) {
+      NSMutableURLRequest *r = [FeedRequest(@"FollowingFeed", @"t2_me", nil) mutableCopy];
+      NSMutableDictionary *body = [[NSJSONSerialization JSONObjectWithData:r.HTTPBody options:0 error:NULL] mutableCopy];
+      NSMutableDictionary *vars = [body[@"variables"] mutableCopy];
+      vars[@"sort"] = sort;
+      body[@"variables"] = vars;
+      r.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
+      return r;
+    };
+    RFFeedCacheSetDirectory(sortedDirectory);
+    RFFeedCachePage(@"FollowingFeed", followingIn(@"NEW"), Page(@[ Card(@"t3_n1", @"r/n", @"Enn"), Card(@"t3_n2", @"r/n", @"Two") ], nil));
+    saved = dispatch_semaphore_create(0);
+    RFFeedCacheNoteLeaving(@[ @[ @"r/n, Two" ] ], @[ @[ @1 ] ], ^{
+      dispatch_semaphore_signal(saved);
+    });
+    dispatch_semaphore_wait(saved, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    NSDictionary *keptNew = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:
+                                 [sortedDirectory stringByAppendingPathComponent:@"FollowingFeed.json"]] options:0 error:NULL];
+    Check([keptNew[@"sort"] isEqual:@"NEW|"], @"Keep Following with the sort it was asked for in");
+    RFFeedCacheSetDirectory(sortedDirectory); // relaunch, still on New
+    NSData *backNew = RFFeedCachePage(@"FollowingFeed", followingIn(@"NEW"), Page(@[ Card(@"t3_n3", @"r/n", @"Three") ], nil));
+    Check([PostIds(backNew) isEqual:(@[ @"t3_n1", @"t3_n2", @"t3_n3" ])], @"Restore Following in the sort it was kept in");
+    for (NSString *feed in RFFeedCacheRestoringFeeds()) RFFeedCacheEndRestore(feed);
+    RFFeedCacheSetDirectory(sortedDirectory); // relaunch on Best
+    Check(RFFeedCachePage(@"FollowingFeed", followingIn(@"BEST"), Page(@[ Card(@"t3_b1", @"r/b", @"Bee") ], nil)) == nil,
+          @"Don't restore Following kept in another sort");
+    [NSFileManager.defaultManager removeItemAtPath:sortedDirectory error:nil];
+    RFFeedCacheSetDirectory(directory);
+
     // A community's feed: kept while the restore is on, replayed only for the community it opens.
     Check(!RFFeedCacheKeepsOperation(@"SubredditFeedSdui"), @"Don't keep communities unless asked");
     RFFeedCacheSetKeepsCommunities(YES);

@@ -14,6 +14,7 @@
 void RFSetHideLinkPanel(BOOL hide) {}
 void RFSetHideRefreshPill(BOOL hide) {}
 void RFSetStartOnFollowing(BOOL start) {}
+NSString *RFFollowingTopTime(void) { return nil; }
 // FeedPosition.x hooks Reddit's scene delegate, which isn't part of this test.
 void RFSetKeepFeedPosition(BOOL keep) {}
 // PostPageFeed.x hides part of Reddit's post page, which isn't part of this test.
