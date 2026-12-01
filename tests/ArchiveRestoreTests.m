@@ -149,7 +149,7 @@ int main(void) {
     Check(pageTrees.count == 2 && [pinned[@"id"] isEqual:@"t1_rfdel"] && [pinned[@"isStickied"] isEqual:@YES] && [pinned[@"isLocked"] isEqual:@YES] &&
               [pinned[@"authorInfo"][@"id"] isEqual:@"t2_p"] && [pinned[@"isScoreHidden"] isEqual:@YES] && [pinned[@"isOP"] isEqual:@YES],
           @"Pin the deleted post's archived copy first, by its author, locked");
-    Check([pinned[@"content"][@"markdown"] isEqualToString:@"*Deleted post*\n\n**Thermostat**\n\nMotor & fan\n\nhttps://i.redd.it/x.jpeg"],
+    Check([pinned[@"content"][@"markdown"] isEqualToString:@"*Deleted post*\n\n**Thermostat**\n\nMotor & fan\n\nThe image was deleted with the post."],
           [NSString stringWithFormat:@"Give it the title, text and link: %@", pinned[@"content"][@"markdown"]]);
     Check([pinned[@"permalink"] isEqual:@"/r/x/comments/del/deleted_by_user/"] && pinned[@"tombstone"] == NSNull.null &&
               [pinned[@"awardings"] isEqual:@[]] && pinned[@"isRemoved"] != nil,
@@ -211,7 +211,7 @@ int main(void) {
               [whole[@"permalink"] isEqual:@"/r/x/comments/del/deleted_by_user/"] && [whole[@"commentCount"] isEqual:@18] &&
               [whole[@"createdAt"] isEqual:@"2025-09-23T13:23:31.765000+0000"] && [whole[@"score"] isEqual:@3],
           @"Make the deleted post whole, with what Reddit still says and the archive's title");
-    Check([whole[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nMotor & fan\n\nhttps://i.redd.it/x.jpeg"] &&
+    Check([whole[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nMotor & fan\n\nThe image was deleted with the post."] &&
               whole[@"content"][@"richtextMedia"] && whole[@"content"][@"translationInfo"],
           [NSString stringWithFormat:@"Give it the archive's text and link: %@", whole[@"content"][@"markdown"]]);
     Check([whole[@"authorInfo"][@"id"] isEqual:@"t2_p"] && [whole[@"authorInfo"][@"attributes"][@"redditHandleInfo"][@"username"] isEqual:@"poster"] &&
@@ -264,9 +264,33 @@ int main(void) {
     NSDictionary *authorlessLink = @{@"t3_del" : @{@"id" : @"del", @"title" : @"Link only", @"selftext" : @"", @"is_self" : @NO,
                                                @"url" : @"https://example.com/a", @"author" : @"[deleted]"}};
     NSDictionary *authorlessWhole = Parse(RFArchiveRestoredPostPage(deletedPost, authorlessLink, YES, livePost, YES))[@"data"][@"postInfoById"];
-    Check(authorlessWhole[@"authorInfo"] == NSNull.null && [authorlessWhole[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nhttps://example.com/a"] &&
-              [authorlessWhole[@"title"] isEqual:@"Link only"],
-          [NSString stringWithFormat:@"Keep a link post's link when the archive has no author: %@", authorlessWhole[@"content"][@"markdown"]]);
+    Check(authorlessWhole[@"authorInfo"] == NSNull.null && [authorlessWhole[@"url"] isEqual:@"https://example.com/a"] &&
+              [authorlessWhole[@"isSelfPost"] isEqual:@NO] && [authorlessWhole[@"title"] isEqual:@"Link only"],
+          [NSString stringWithFormat:@"Keep a link post's link when the archive has no author: %@", authorlessWhole[@"url"]]);
+
+    // What a deleted post linked to: another site makes it a link post; Reddit's own media is gone.
+    NSDictionary *(^wholeWith)(NSDictionary *) = ^NSDictionary *(NSDictionary *extra) {
+      NSMutableDictionary *copy = [@{@"id" : @"del", @"title" : @"T", @"selftext" : @"Words", @"is_self" : @NO, @"author" : @"poster",
+                                     @"author_fullname" : @"t2_p"} mutableCopy];
+      [copy addEntriesFromDictionary:extra];
+      return Parse(RFArchiveRestoredPostPage(deletedPost, @{@"t3_del" : copy}, YES, livePost, YES))[@"data"][@"postInfoById"];
+    };
+    NSDictionary *linkPost = wholeWith(@{@"url" : @"https://www.example.com/story?a=1&amp;b=2"});
+    Check([linkPost[@"isSelfPost"] isEqual:@NO] && [linkPost[@"url"] isEqual:@"https://www.example.com/story?a=1&b=2"] &&
+              [linkPost[@"domain"] isEqual:@"example.com"] && [linkPost[@"outboundLink"][@"url"] isEqual:linkPost[@"url"]] &&
+              linkPost[@"media"] == NSNull.null && linkPost[@"thumbnail"] == NSNull.null && [linkPost[@"isThumbnailEnabled"] isEqual:@NO] &&
+              [linkPost[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nWords"],
+          [NSString stringWithFormat:@"Make a deleted link post a link post again: %@ %@", linkPost[@"url"], linkPost[@"domain"]]);
+    for (NSArray *media in @[ @[ @{@"url" : @"https://i.redd.it/a.png"}, @"The image was deleted with the post." ],
+                              @[ @{@"url" : @"https://v.redd.it/abc", @"is_video" : @YES}, @"The video was deleted with the post." ],
+                              @[ @{@"url" : @"https://www.reddit.com/gallery/del", @"is_gallery" : @YES}, @"The images were deleted with the post." ] ]) {
+      NSDictionary *gone = wholeWith(media[0]);
+      Check([gone[@"isSelfPost"] isEqual:@YES] && [gone[@"url"] isEqual:@"https://www.reddit.com/r/x/comments/del/deleted_by_user/"] &&
+                [gone[@"content"][@"markdown"] isEqualToString:[@"*Deleted*\n\nWords\n\n" stringByAppendingString:media[1]]],
+            [NSString stringWithFormat:@"Say Reddit's own media was deleted: %@", gone[@"content"][@"markdown"]]);
+    }
+    NSDictionary *selfLink = wholeWith(@{@"url" : @"https://www.reddit.com/r/x/comments/del/t/", @"is_self" : @YES});
+    Check([selfLink[@"isSelfPost"] isEqual:@YES] && [selfLink[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nWords"], @"Keep a text post a text post");
 
     // With an icon, both get the badge with an icon by the name instead.
     RFArchiveSetBadgeIcon(@"data:image/png;base64,AAAA");

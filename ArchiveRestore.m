@@ -503,6 +503,24 @@ static NSDictionary *RFArchiveAuthor(NSDictionary *copy) {
   };
 }
 
+// What a deleted post linked to, from the archive's copy: nil for a text post, "link" for another site,
+// or "image", "gallery" or "video" for Reddit's own media (which Reddit deletes with the post).
+static NSString *RFArchiveDeletedMedia(NSDictionary *copy) {
+  if ([copy[@"is_self"] isEqual:@YES]) return nil;
+  NSString *url = [copy[@"url"] isKindOfClass:NSString.class] ? RFUnescaped(copy[@"url"]) : nil;
+  NSString *host = [NSURL URLWithString:url ?: @""].host.lowercaseString;
+  if ([copy[@"is_gallery"] isEqual:@YES] || ([host hasSuffix:@"reddit.com"] && [url containsString:@"/gallery/"])) return @"gallery";
+  if ([copy[@"is_video"] isEqual:@YES] || [host isEqualToString:@"v.redd.it"]) return @"video";
+  if ([copy[@"is_reddit_media_domain"] isEqual:@YES] || [host isEqualToString:@"i.redd.it"] || [host isEqualToString:@"preview.redd.it"] ||
+      [host isEqualToString:@"i.reddituploads.com"])
+    return @"image";
+  if (![url hasPrefix:@"http"] || !host.length) return nil;
+  // A link to itself (how Reddit fills in a text post's link) isn't one.
+  NSString *name = [copy[@"id"] isKindOfClass:NSString.class] ? copy[@"id"] : nil;
+  if ([host hasSuffix:@"reddit.com"] && name.length && [url containsString:[NSString stringWithFormat:@"/comments/%@", name]]) return nil;
+  return @"link";
+}
+
 // A post its author deleted can't be filled in on its own page (Reddit sends almost nothing of it, not
 // even its community's details), so the archive's copy is shown as the first comment instead: pinned,
 // locked and badged, by its author, with the title and text. Made from a comment of the same answer
@@ -514,8 +532,11 @@ static NSDictionary *RFArchiveDeletedPostComment(NSDictionary *post, NSDictionar
   NSMutableString *body = [NSMutableString stringWithFormat:@"**%@**", RFUnescaped(title)];
   NSString *text = [copy[@"selftext"] isKindOfClass:NSString.class] ? copy[@"selftext"] : nil;
   if (!RFArchiveIsPlaceholder(text)) [body appendFormat:@"\n\n%@", RFUnescaped(text)];
-  NSString *link = [copy[@"url"] isKindOfClass:NSString.class] ? copy[@"url"] : nil;
-  if ([copy[@"is_self"] isEqual:@NO] && [link hasPrefix:@"http"]) [body appendFormat:@"\n\n%@", link];
+  NSString *media = RFArchiveDeletedMedia(copy);
+  if ([media isEqualToString:@"link"]) [body appendFormat:@"\n\n%@", RFUnescaped(copy[@"url"])];
+  else if (media) [body appendString:[media isEqualToString:@"gallery"] ? @"\n\nThe images were deleted with the post."
+                                     : [media isEqualToString:@"video"] ? @"\n\nThe video was deleted with the post."
+                                                                        : @"\n\nThe image was deleted with the post."];
   NSDictionary *content = RFArchiveContent(body, @"Deleted post");
   NSMutableDictionary *comment = [template isKindOfClass:NSDictionary.class] ? [template mutableCopy] : [NSMutableDictionary dictionary];
   [comment addEntriesFromDictionary:@{
@@ -655,7 +676,7 @@ static id RFArchivePostAuthor(NSDictionary *copy, NSDictionary *liveAuthor) {
 // A post its author deleted, made into a whole post from a live post of the same community (which has
 // every field the app needs, and the community in full): what Reddit still says about the post (its
 // ID, link, time, comment count), the archive's title, text and author, and everything else plain and
-// locked, so nothing of the live post shows. A link or image post shows its link in the text.
+// locked, so nothing of the live post shows. A link to another site is kept as a link post.
 static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy, NSDictionary *live) {
   NSString *name = [deleted[@"id"] isKindOfClass:NSString.class] ? deleted[@"id"] : nil;
   NSString *title = [copy[@"title"] isKindOfClass:NSString.class] ? copy[@"title"] : nil;
@@ -672,15 +693,25 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
   NSMutableString *body = [NSMutableString string];
   NSString *text = [copy[@"selftext"] isKindOfClass:NSString.class] ? copy[@"selftext"] : nil;
   if (!RFArchiveIsPlaceholder(text)) [body appendString:RFUnescaped(text)];
-  NSString *link = [copy[@"url"] isKindOfClass:NSString.class] ? copy[@"url"] : nil;
-  if ([copy[@"is_self"] isEqual:@NO] && [link hasPrefix:@"http"]) [body appendFormat:@"%@%@", body.length ? @"\n\n" : @"", RFUnescaped(link)];
+  // A link to another site makes it a link post again. Reddit deletes its own images and videos with
+  // the post, so for those the text just says so.
+  NSString *media = RFArchiveDeletedMedia(copy);
+  NSString *link = [media isEqualToString:@"link"] ? RFUnescaped(copy[@"url"]) : nil;
+  NSURL *linkURL = link ? [NSURL URLWithString:link] : nil;
+  NSString *linkDomain = [linkURL.host.lowercaseString hasPrefix:@"www."] ? [linkURL.host.lowercaseString substringFromIndex:4] : linkURL.host.lowercaseString;
+  if (!linkDomain.length) link = nil;
+  NSString *gone = [media isEqualToString:@"gallery"] ? @"The images were deleted with the post."
+                   : [media isEqualToString:@"video"] ? @"The video was deleted with the post."
+                   : [media isEqualToString:@"image"] ? @"The image was deleted with the post."
+                                                      : nil;
+  if (gone) [body appendFormat:@"%@%@", body.length ? @"\n\n" : @"", gone];
   NSMutableDictionary *content = [RFArchiveContent(body, @"Deleted") mutableCopy];
   // Only the fields the live post's content has.
   if ([post[@"content"] isKindOfClass:NSDictionary.class])
     for (NSString *key in [content allKeys])
       if (!post[@"content"][key]) [content removeObjectForKey:key];
 
-  NSString *url = [@"https://www.reddit.com" stringByAppendingString:permalink];
+  NSString *url = link ?: [@"https://www.reddit.com" stringByAppendingString:permalink];
   NSMutableDictionary *outbound = [post[@"outboundLink"] isKindOfClass:NSMutableDictionary.class] ? post[@"outboundLink"] : nil;
   outbound[@"url"] = url;
   NSMutableDictionary *stats = [post[@"postStats"] isKindOfClass:NSMutableDictionary.class] ? post[@"postStats"] : nil;
@@ -720,7 +751,7 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
     @"crowdControlLevel" : @"OFF",
     @"devvit" : NSNull.null,
     @"distinguishedAs" : NSNull.null,
-    @"domain" : [@"self." stringByAppendingString:communityName],
+    @"domain" : link ? linkDomain : [@"self." stringByAppendingString:communityName],
     @"flair" : achievement ? (id)NSNull.null : RFArchiveBadge(@"PostFlair"),
     @"gallery" : NSNull.null,
     @"isActiveComments" : @NO,
@@ -740,7 +771,7 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
     @"isPollIncluded" : @NO,
     @"isSaved" : @NO,
     @"isScoreHidden" : @NO,
-    @"isSelfPost" : @YES,
+    @"isSelfPost" : @(link == nil),
     @"isStickied" : @NO,
     @"isTextEditable" : @NO,
     @"isThumbnailEnabled" : @NO,
