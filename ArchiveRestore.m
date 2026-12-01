@@ -503,21 +503,47 @@ static NSDictionary *RFArchiveAuthor(NSDictionary *copy) {
   };
 }
 
-// What a deleted post linked to, from the archive's copy: nil for a text post, "link" for another site,
-// or "image", "gallery" or "video" for Reddit's own media (which Reddit deletes with the post).
-static NSString *RFArchiveDeletedMedia(NSDictionary *copy) {
+static BOOL RFArchiveIsRedditHost(NSString *host) {
+  return [host isEqualToString:@"reddit.com"] || [host hasSuffix:@".reddit.com"];
+}
+
+// What a deleted post linked to, from the archive's copy: nil for a text post (or a link to itself),
+// "link" for another site or another Reddit post (with the link, always http or https, in *link), or
+// "image", "gallery" or "video" for its own media on Reddit (which Reddit deletes with the post).
+static NSString *RFArchiveDeletedMedia(NSDictionary *copy, NSString **link) {
+  if (link) *link = nil;
   if ([copy[@"is_self"] isEqual:@YES]) return nil;
+  NSString *name = [copy[@"id"] isKindOfClass:NSString.class] ? copy[@"id"] : @"";
+  // A crosspost links to the post it shares, which may still be there, whatever its media.
+  NSString *parent = [copy[@"crosspost_parent"] isKindOfClass:NSString.class] ? copy[@"crosspost_parent"] : nil;
+  if ([parent hasPrefix:@"t3_"] && parent.length > 3 && ![[parent substringFromIndex:3] isEqualToString:name]) {
+    if (link) *link = [NSString stringWithFormat:@"https://www.reddit.com/comments/%@/", [parent substringFromIndex:3]];
+    return @"link";
+  }
   NSString *url = [copy[@"url"] isKindOfClass:NSString.class] ? RFUnescaped(copy[@"url"]) : nil;
-  NSString *host = [NSURL URLWithString:url ?: @""].host.lowercaseString;
-  if ([copy[@"is_gallery"] isEqual:@YES] || ([host hasSuffix:@"reddit.com"] && [url containsString:@"/gallery/"])) return @"gallery";
+  // Reddit keeps links to its own pages without the site.
+  if ([url hasPrefix:@"/"] && ![url hasPrefix:@"//"]) url = [@"https://www.reddit.com" stringByAppendingString:url];
+  NSURL *parsed = url ? [NSURL URLWithString:url] : nil;
+  NSString *scheme = parsed.scheme.lowercaseString, *host = parsed.host.lowercaseString;
+  BOOL web = host.length && ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]);
+  NSArray *path = [parsed.path componentsSeparatedByString:@"/"];
+  // The post ID after a part of the path ("comments", "gallery", "poll"), if there is one.
+  NSString *(^idAfter)(NSString *) = ^NSString *(NSString *part) {
+    NSUInteger index = [path indexOfObject:part];
+    return index != NSNotFound && index + 1 < path.count ? path[index + 1] : nil;
+  };
+  BOOL reddit = web && RFArchiveIsRedditHost(host);
+  NSString *gallery = reddit ? idAfter(@"gallery") : nil;
+  if ([copy[@"is_gallery"] isEqual:@YES] || (gallery && [gallery isEqualToString:name])) return @"gallery";
   if ([copy[@"is_video"] isEqual:@YES] || [host isEqualToString:@"v.redd.it"]) return @"video";
   if ([copy[@"is_reddit_media_domain"] isEqual:@YES] || [host isEqualToString:@"i.redd.it"] || [host isEqualToString:@"preview.redd.it"] ||
       [host isEqualToString:@"i.reddituploads.com"])
     return @"image";
-  if (![url hasPrefix:@"http"] || !host.length) return nil;
-  // A link to itself (how Reddit fills in a text post's link) isn't one.
-  NSString *name = [copy[@"id"] isKindOfClass:NSString.class] ? copy[@"id"] : nil;
-  if ([host hasSuffix:@"reddit.com"] && name.length && [url containsString:[NSString stringWithFormat:@"/comments/%@", name]]) return nil;
+  if (!web) return nil;
+  // A link to itself (how Reddit fills in a text post's or poll's link) isn't one.
+  if (name.length && reddit && ([idAfter(@"comments") isEqualToString:name] || [idAfter(@"poll") isEqualToString:name])) return nil;
+  if (name.length && [host isEqualToString:@"redd.it"] && path.count > 1 && [path[1] isEqualToString:name]) return nil;
+  if (link) *link = parsed.absoluteString;
   return @"link";
 }
 
@@ -532,8 +558,9 @@ static NSDictionary *RFArchiveDeletedPostComment(NSDictionary *post, NSDictionar
   NSMutableString *body = [NSMutableString stringWithFormat:@"**%@**", RFUnescaped(title)];
   NSString *text = [copy[@"selftext"] isKindOfClass:NSString.class] ? copy[@"selftext"] : nil;
   if (!RFArchiveIsPlaceholder(text)) [body appendFormat:@"\n\n%@", RFUnescaped(text)];
-  NSString *media = RFArchiveDeletedMedia(copy);
-  if ([media isEqualToString:@"link"]) [body appendFormat:@"\n\n%@", RFUnescaped(copy[@"url"])];
+  NSString *link = nil;
+  NSString *media = RFArchiveDeletedMedia(copy, &link);
+  if (link) [body appendFormat:@"\n\n%@", link];
   else if (media) [body appendString:[media isEqualToString:@"gallery"] ? @"\n\nThe images were deleted with the post."
                                      : [media isEqualToString:@"video"] ? @"\n\nThe video was deleted with the post."
                                                                         : @"\n\nThe image was deleted with the post."];
@@ -695,8 +722,8 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
   if (!RFArchiveIsPlaceholder(text)) [body appendString:RFUnescaped(text)];
   // A link to another site makes it a link post again. Reddit deletes its own images and videos with
   // the post, so for those the text just says so.
-  NSString *media = RFArchiveDeletedMedia(copy);
-  NSString *link = [media isEqualToString:@"link"] ? RFUnescaped(copy[@"url"]) : nil;
+  NSString *link = nil;
+  NSString *media = RFArchiveDeletedMedia(copy, &link);
   NSURL *linkURL = link ? [NSURL URLWithString:link] : nil;
   NSString *linkDomain = [linkURL.host.lowercaseString hasPrefix:@"www."] ? [linkURL.host.lowercaseString substringFromIndex:4] : linkURL.host.lowercaseString;
   if (!linkDomain.length) link = nil;

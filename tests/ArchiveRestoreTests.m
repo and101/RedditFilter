@@ -289,6 +289,39 @@ int main(void) {
                 [gone[@"content"][@"markdown"] isEqualToString:[@"*Deleted*\n\nWords\n\n" stringByAppendingString:media[1]]],
             [NSString stringWithFormat:@"Say Reddit's own media was deleted: %@", gone[@"content"][@"markdown"]]);
     }
+    // Review fixes: only web links, crossposts and other posts' galleries kept as links, relative Reddit
+    // links made whole, exact matches for the post's own link.
+    NSDictionary *(^urlOf)(NSDictionary *) = ^NSDictionary *(NSDictionary *extra) {
+      NSDictionary *post = wholeWith(extra);
+      return @{@"self" : post[@"isSelfPost"] ?: @"?", @"url" : post[@"url"] ?: @"?", @"text" : post[@"content"][@"markdown"] ?: @"?"};
+    };
+    NSString *ownURL = @"https://www.reddit.com/r/x/comments/del/deleted_by_user/";
+    for (NSString *bad in @[ @"http-custom://example.com/story", @"javascript:alert(1)", @"myapp://open", @"//example.com/a" ])
+      Check([urlOf(@{@"url" : bad})[@"url"] isEqual:ownURL] && [urlOf(@{@"url" : bad})[@"self"] isEqual:@YES],
+            [NSString stringWithFormat:@"Never make a link of anything but a web address: %@", bad]);
+    Check([urlOf(@{@"url" : @"HTTPS://Example.com/story"})[@"self"] isEqual:@NO], @"Take a web address in capitals");
+    Check([urlOf(@{@"url" : @"https://www.reddit.com/gallery/other", @"crosspost_parent" : @"t3_other"})[@"url"]
+              isEqual:@"https://www.reddit.com/comments/other/"],
+          @"Link a crosspost to the post it shares, not say its media was deleted");
+    Check([urlOf(@{@"url" : @"https://www.reddit.com/gallery/other"})[@"url"] isEqual:@"https://www.reddit.com/gallery/other"],
+          @"Keep a link to another post's gallery");
+    Check([urlOf(@{@"url" : @"https://www.reddit.com/gallery/del"})[@"text"] hasSuffix:@"The images were deleted with the post."],
+          @"Say its own gallery was deleted");
+    Check([urlOf(@{@"url" : @"/r/x/comments/other/title/"})[@"url"] isEqual:@"https://www.reddit.com/r/x/comments/other/title/"],
+          @"Make a relative Reddit link whole");
+    Check([urlOf(@{@"url" : @"https://www.reddit.com/r/x/comments/del123/title/"})[@"self"] isEqual:@NO],
+          @"Keep a link to a post whose ID only starts with this one's");
+    Check([urlOf(@{@"url" : @"https://notreddit.com/gallery/item"})[@"self"] isEqual:@NO], @"Not take another site's gallery for Reddit's");
+    for (NSString *own in @[ @"https://www.reddit.com/poll/del", @"https://redd.it/del", @"/r/x/comments/del/t/" ])
+      Check([urlOf(@{@"url" : own})[@"self"] isEqual:@YES] && [urlOf(@{@"url" : own})[@"text"] isEqualToString:@"*Deleted*\n\nWords"],
+            [NSString stringWithFormat:@"Not link a post to itself: %@", own]);
+    NSDictionary *crossCopy = @{@"t3_del" : @{@"id" : @"del", @"title" : @"Shared", @"selftext" : @"", @"is_self" : @NO,
+                                              @"url" : @"/r/y/comments/other/t/", @"crosspost_parent" : @"t3_other", @"author" : @"poster",
+                                              @"author_fullname" : @"t2_p"}};
+    NSDictionary *crossPin = Parse(RFArchiveRestoredPage(deletedPage, crossCopy, YES))[@"data"][@"postInfoById"][@"commentForest"][@"trees"][0][@"node"];
+    Check([crossPin[@"content"][@"markdown"] hasSuffix:@"\n\nhttps://www.reddit.com/comments/other/"],
+          [NSString stringWithFormat:@"Give the pinned comment the same link: %@", crossPin[@"content"][@"markdown"]]);
+
     NSDictionary *selfLink = wholeWith(@{@"url" : @"https://www.reddit.com/r/x/comments/del/t/", @"is_self" : @YES});
     Check([selfLink[@"isSelfPost"] isEqual:@YES] && [selfLink[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nWords"], @"Keep a text post a text post");
 
