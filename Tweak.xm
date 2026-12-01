@@ -18,6 +18,7 @@
 #import "SwipeCollapse.h"
 #import "FeedSwipe.h"
 #import "SavedPosts.h"
+#import "ArchiveRestore.h"
 
 #pragma mark - Preferences
 
@@ -45,6 +46,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.redgifsHD = [defaults boolForKey:kRedditFilterRedgifsHD];
   prefs.redgifsHDWiFiOnly = [defaults boolForKey:kRedditFilterRedgifsHDWiFiOnly];
   prefs.cleanShareLinks = [defaults boolForKey:kRedditFilterCleanShareLinks];
+  prefs.archiveRestore = [defaults boolForKey:kRedditFilterArchiveRestore];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
   // Keep feed position: the kept posts were filtered with the old settings, so a change forgets them
   // (otherwise posts the new settings hide could come back). Not at launch, only when they change.
@@ -201,6 +203,28 @@ extern "C" UIImage *iconWithName(NSString *iconName) {
 }
 
 #pragma mark - Network filtering
+
+// Show removed posts and comments: the icon of the "Recovered" badge on comments, a white arrow going
+// back on an orange circle, drawn once and handed over as a data: URL (so nothing is downloaded).
+static void RFDrawRecoveredBadgeIcon(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 3;
+    CGRect bounds = CGRectMake(0, 0, 16, 16);
+    UIImage *icon = [[[UIGraphicsImageRenderer alloc] initWithBounds:bounds format:format]
+        imageWithActions:^(UIGraphicsImageRendererContext *context) {
+          [[UIColor colorWithRed:0.85 green:0.23 blue:0 alpha:1] setFill];
+          [[UIBezierPath bezierPathWithOvalInRect:bounds] fill];
+          UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightBold];
+          UIImage *arrow = [[UIImage systemImageNamed:@"arrow.counterclockwise" withConfiguration:config]
+              imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+          [arrow drawInRect:CGRectMake((16 - arrow.size.width) / 2, (16 - arrow.size.height) / 2, arrow.size.width, arrow.size.height)];
+        }];
+    NSData *png = UIImagePNGRepresentation(icon);
+    if (png.length) RFArchiveSetBadgeIcon([@"data:image/png;base64," stringByAppendingString:[png base64EncodedStringWithOptions:0]]);
+  });
+}
 
 // Marks the requests RedditFilter makes itself. Kept on the device, never sent.
 static NSString *const kRFOwnRequest = @"RedditFilterOwnRequest";
@@ -465,6 +489,27 @@ static BOOL RFIsAPIHost(NSString *host) {
     };
   }
 
+  // Show removed posts and comments: what Reddit sent without its text gets it back from the archive
+  // (ArchiveRestore.m) before the app sees it. Only waits when there's any, and not for long.
+  if (prefs.archiveRestore && ([operation isEqualToString:@"PostInfoByIdComments"] || [operation isEqualToString:@"PostInfoById"])) {
+    RFDrawRecoveredBadgeIcon();
+    void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
+    completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
+      NSArray *missing = RFIsOK(response, error) ? RFArchiveMissingNames(data) : nil;
+      if (!missing.count) return appHandler(data, response, error);
+      // Handed back on the queue the app expects it on.
+      NSOperationQueue *queue = NSOperationQueue.currentQueue;
+      RFArchiveFetch(missing, ^(NSDictionary *found) {
+        NSData *restored = RFArchiveRestored(data, found) ?: data;
+        void (^hand)(void) = ^{
+          appHandler(restored, response, error);
+        };
+        if (queue) [queue addOperationWithBlock:hand];
+        else hand();
+      });
+    };
+  }
+
   // Swipe posts: which posts are saved, so a right swipe can say "Unsave" (read after the app has the answer).
   BOOL isPostDetails = [operation isEqualToString:@"FeedPostDetailsByIds"];
   if (completionHandler && (isPostDetails || [operation isEqualToString:@"UpdatePostSaveState"]) && RFFeedSwipeEnabled()) {
@@ -714,6 +759,7 @@ BOOL RFCleanCachedExperiments(void) {
     kRedditFilterSafariLinks : @NO,
     kRedditFilterCheckUpdates : @YES,
     kRedditFilterCleanShareLinks : @NO,
+    kRedditFilterArchiveRestore : @NO,
     kRedditFilterBlockTrackers : @NO,
   }];
   RFReloadPreferences();

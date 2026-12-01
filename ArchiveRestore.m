@@ -1,0 +1,618 @@
+// ArchiveRestore.m
+//
+// See ArchiveRestore.h. The archive is Arctic Shift (https://arctic-shift.photon-reddit.com), a free
+// service run by one person: it's only asked about posts and comments Reddit sent without their
+// text, many at once, and not at all while it says to wait.
+
+#import "ArchiveRestore.h"
+
+static NSString *const kRFArchiveURL = @"https://arctic-shift.photon-reddit.com/api/";
+// The archive takes up to 500 IDs per request.
+static const NSUInteger kRFArchiveBatch = 500;
+// How long a page waits for the archive before it's shown as Reddit sent it.
+static const double kRFArchiveDeadline = 4.0;
+
+#pragma mark - Reddit's answer
+
+static BOOL RFArchiveIsPlaceholder(NSString *text) {
+  if (![text isKindOfClass:NSString.class]) return YES;
+  NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  return !trimmed.length || [trimmed isEqualToString:@"[deleted]"] || [trimmed isEqualToString:@"[removed]"];
+}
+
+static BOOL RFArchiveIsPost(NSDictionary *node) {
+  return [node[@"__typename"] isEqual:@"SubredditPost"] || [node[@"__typename"] isEqual:@"ProfilePost"];
+}
+
+// The post or comment's full name ("t1_abc", "t3_abc"), when it's one RedditFilter looks up: a comment
+// Reddit sent without its text, or a post whose title and text it took away. Both are removed (by
+// moderators, Reddit or AutoModerator) or deleted.
+static NSString *RFArchiveMissingName(NSDictionary *node) {
+  BOOL comment = [node[@"__typename"] isEqual:@"Comment"];
+  if (!comment && !RFArchiveIsPost(node)) return nil;
+  NSString *name = node[@"id"];
+  if (![name isKindOfClass:NSString.class] || ![name hasPrefix:comment ? @"t1_" : @"t3_"] || name.length < 4) return nil;
+  BOOL removed = [node[@"removedByCategory"] isKindOfClass:NSString.class] || (comment && [node[@"isRemoved"] isEqual:@YES]);
+  if (!comment) return removed ? name : nil; // its title is replaced too, so it's looked up even with text
+  NSDictionary *content = node[@"content"];
+  NSString *markdown = [content isKindOfClass:NSDictionary.class] ? content[@"markdown"] : nil;
+  if (removed) return RFArchiveIsPlaceholder(markdown) ? name : nil;
+  // Without saying so, but with only the placeholder for its text.
+  NSString *trimmed = [markdown isKindOfClass:NSString.class]
+                          ? [markdown stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+                          : nil;
+  return [trimmed isEqualToString:@"[deleted]"] || [trimmed isEqualToString:@"[removed]"] ? name : nil;
+}
+
+// Calls block with every post and comment in the answer, mutable when the answer was read that way.
+static void RFArchiveEachItem(id node, void (^block)(NSMutableDictionary *item)) {
+  if ([node isKindOfClass:NSDictionary.class]) {
+    if ([node[@"__typename"] isEqual:@"Comment"] || RFArchiveIsPost(node)) block(node);
+    for (id value in [node allValues]) RFArchiveEachItem(value, block);
+  } else if ([node isKindOfClass:NSArray.class]) {
+    for (id value in node) RFArchiveEachItem(value, block);
+  }
+}
+
+NSArray<NSString *> *RFArchiveMissingNames(NSData *data) {
+  if (!data.length) return @[];
+  id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+  NSMutableOrderedSet *names = [NSMutableOrderedSet orderedSet];
+  RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
+    NSString *name = RFArchiveMissingName(item);
+    if (name) [names addObject:name];
+  });
+  return names.array;
+}
+
+// Who took it down, in words, from Reddit's removedByCategory.
+static NSString *RFArchiveReason(NSDictionary *item) {
+  NSString *category = item[@"removedByCategory"];
+  if (![category isKindOfClass:NSString.class]) return @"Removed";
+  if ([category isEqualToString:@"DELETED"] || [category isEqualToString:@"AUTHOR"]) return @"Deleted";
+  if ([category isEqualToString:@"MODERATOR"]) return @"Removed by moderators";
+  if ([category isEqualToString:@"AUTOMOD_FILTERED"]) return @"Removed by AutoModerator";
+  return @"Removed by Reddit";
+}
+
+#pragma mark - Markdown to Reddit's rich text
+
+// The app shows a comment from its rich text (Reddit's JSON form of the markdown), not the markdown,
+// and the archive only has markdown. So the common parts are turned into rich text here: paragraphs,
+// line breaks, headings, quotes, lists, bold and italics, links and u/ and r/ names. Only elements
+// seen in Reddit's own answers are used, since one the app doesn't know could stop the whole page
+// from showing: anything else (code, strikethrough, spoilers, tables) is kept as plain text.
+
+static const NSInteger kRFBold = 1, kRFItalic = 2;
+
+// Builds a list of inline elements, joining runs of text into one element with formatting ranges
+// (in UTF-16 units, as Reddit's are).
+@interface RFRichInline : NSObject
+@property(nonatomic, strong) NSMutableArray *elements;
+@property(nonatomic, strong) NSMutableString *text;
+@property(nonatomic, strong) NSMutableArray *ranges;
+@end
+
+@implementation RFRichInline
+- (instancetype)init {
+  if ((self = [super init])) _elements = [NSMutableArray array];
+  return self;
+}
+- (void)addText:(NSString *)text format:(NSInteger)format {
+  if (!text.length) return;
+  if (!self.text) {
+    self.text = [NSMutableString string];
+    self.ranges = [NSMutableArray array];
+  }
+  if (format) [self.ranges addObject:@[ @(format), @(self.text.length), @(text.length) ]];
+  [self.text appendString:text];
+}
+- (void)endText {
+  if (!self.text.length) return;
+  NSMutableDictionary *element = [@{@"e" : @"text", @"t" : [self.text copy]} mutableCopy];
+  if (self.ranges.count) element[@"f"] = [self.ranges copy];
+  [self.elements addObject:element];
+  self.text = nil;
+  self.ranges = nil;
+}
+- (void)addElement:(NSDictionary *)element {
+  [self endText];
+  [self.elements addObject:element];
+}
+- (NSArray *)finish {
+  [self endText];
+  return self.elements;
+}
+@end
+
+static BOOL RFIsWordChar(unichar c) {
+  return [NSCharacterSet.alphanumericCharacterSet characterIsMember:c] || c == '_' || c == '-';
+}
+
+// The end of a bare link starting at start: up to whitespace, without trailing punctuation.
+static NSUInteger RFBareLinkEnd(NSString *text, NSUInteger start) {
+  NSUInteger end = start;
+  while (end < text.length && ![NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:[text characterAtIndex:end]]) end++;
+  while (end > start && [@".,;:!?)'\"" rangeOfString:[text substringWithRange:NSMakeRange(end - 1, 1)]].location != NSNotFound) end--;
+  return end;
+}
+
+static void RFParseInline(NSString *text, NSInteger format, RFRichInline *out);
+
+// Text between a delimiter at i and its closing one, or nil when it isn't closed.
+static NSString *RFDelimited(NSString *text, NSUInteger i, NSString *delimiter, NSUInteger *after) {
+  if (![[text substringFromIndex:i] hasPrefix:delimiter]) return nil;
+  NSUInteger start = i + delimiter.length;
+  if (start >= text.length || [NSCharacterSet.whitespaceCharacterSet characterIsMember:[text characterAtIndex:start]]) return nil;
+  NSRange close = [text rangeOfString:delimiter options:0 range:NSMakeRange(start, text.length - start)];
+  if (close.location == NSNotFound || close.location == start) return nil;
+  *after = NSMaxRange(close);
+  return [text substringWithRange:NSMakeRange(start, close.location - start)];
+}
+
+static void RFParseInline(NSString *text, NSInteger format, RFRichInline *out) {
+  NSMutableString *plain = [NSMutableString string];
+  void (^flush)(void) = ^{
+    [out addText:plain format:format];
+    [plain setString:@""];
+  };
+  NSUInteger i = 0;
+  while (i < text.length) {
+    unichar c = [text characterAtIndex:i];
+    NSString *rest = [text substringFromIndex:i];
+    BOOL wordStart = i == 0 || !RFIsWordChar([text characterAtIndex:i - 1]);
+    NSUInteger after = 0;
+    NSString *inner = nil;
+    if (c == '\\' && i + 1 < text.length) { // an escaped character
+      [plain appendFormat:@"%C", [text characterAtIndex:i + 1]];
+      i += 2;
+      continue;
+    }
+    if (c == '[') { // [text](link)
+      NSRange close = [text rangeOfString:@"](" options:0 range:NSMakeRange(i, text.length - i)];
+      NSRange end = close.location == NSNotFound ? close : [text rangeOfString:@")" options:0 range:NSMakeRange(NSMaxRange(close), text.length - NSMaxRange(close))];
+      if (end.location != NSNotFound) {
+        NSString *label = [text substringWithRange:NSMakeRange(i + 1, close.location - i - 1)];
+        NSString *url = [text substringWithRange:NSMakeRange(NSMaxRange(close), end.location - NSMaxRange(close))];
+        if (label.length && url.length && [label rangeOfString:@"\n"].location == NSNotFound) {
+          flush();
+          [out addElement:@{@"e" : @"link", @"t" : label, @"u" : url}];
+          i = NSMaxRange(end);
+          continue;
+        }
+      }
+    }
+    if (wordStart && ([rest hasPrefix:@"https://"] || [rest hasPrefix:@"http://"])) { // a bare link
+      NSUInteger end = RFBareLinkEnd(text, i);
+      NSString *url = [text substringWithRange:NSMakeRange(i, end - i)];
+      flush();
+      [out addElement:@{@"e" : @"link", @"t" : url, @"u" : url}];
+      i = end;
+      continue;
+    }
+    if (wordStart && (c == 'r' || c == 'u' || c == '/')) { // r/name, /u/name
+      BOOL slash = c == '/';
+      NSUInteger at = slash ? i + 1 : i;
+      if (at + 2 < text.length && [text characterAtIndex:at + 1] == '/') {
+        unichar kind = [text characterAtIndex:at];
+        NSUInteger end = at + 2;
+        while (end < text.length && RFIsWordChar([text characterAtIndex:end])) end++;
+        if ((kind == 'r' || kind == 'u') && end > at + 2) {
+          flush();
+          [out addElement:@{@"e" : kind == 'r' ? @"r/" : @"u/", @"l" : @(slash),
+                            @"t" : [text substringWithRange:NSMakeRange(at + 2, end - at - 2)]}];
+          i = end;
+          continue;
+        }
+      }
+    }
+    // Bold and italics, which can hold more of the same.
+    if (((inner = RFDelimited(text, i, @"**", &after))) || ((inner = RFDelimited(text, i, @"__", &after)))) {
+      flush();
+      RFParseInline(inner, format | kRFBold, out);
+      i = after;
+      continue;
+    }
+    if ((c == '*' || (c == '_' && wordStart)) && (inner = RFDelimited(text, i, [NSString stringWithFormat:@"%C", c], &after))) {
+      flush();
+      RFParseInline(inner, format | kRFItalic, out);
+      i = after;
+      continue;
+    }
+    // Kept as plain text, without their markers.
+    if ((inner = RFDelimited(text, i, @"~~", &after)) || (c == '`' && (inner = RFDelimited(text, i, @"`", &after)))) {
+      [plain appendString:inner];
+      i = after;
+      continue;
+    }
+    if ([rest hasPrefix:@">!"]) {
+      NSRange close = [text rangeOfString:@"!<" options:0 range:NSMakeRange(i + 2, text.length - i - 2)];
+      if (close.location != NSNotFound) {
+        [plain appendString:[text substringWithRange:NSMakeRange(i + 2, close.location - i - 2)]];
+        i = NSMaxRange(close);
+        continue;
+      }
+    }
+    [plain appendFormat:@"%C", c];
+    i++;
+  }
+  flush();
+}
+
+// A paragraph's lines: joined by spaces, or by a line break where a line ends in two spaces or "\".
+static NSDictionary *RFParagraph(NSArray<NSString *> *lines) {
+  RFRichInline *out = [RFRichInline new];
+  for (NSUInteger i = 0; i < lines.count; i++) {
+    NSString *line = lines[i];
+    BOOL hardBreak = [line hasSuffix:@"  "] || [line hasSuffix:@"\\"];
+    NSString *trimmed = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if ([trimmed hasSuffix:@"\\"]) trimmed = [trimmed substringToIndex:trimmed.length - 1];
+    RFParseInline(trimmed, 0, out);
+    if (i + 1 < lines.count) {
+      if (hardBreak) [out addElement:@{@"e" : @"br"}];
+      else [out addText:@" " format:0];
+    }
+  }
+  return @{@"e" : @"par", @"c" : [out finish]};
+}
+
+static NSRegularExpression *RFListItemPattern(void) {
+  static NSRegularExpression *pattern;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    pattern = [NSRegularExpression regularExpressionWithPattern:@"^ {0,3}([-*+]|\\d{1,9}[.)])\\s+" options:0 error:NULL];
+  });
+  return pattern;
+}
+
+static NSArray *RFBlocks(NSArray<NSString *> *lines);
+
+static NSArray *RFBlocks(NSArray<NSString *> *lines) {
+  NSMutableArray *blocks = [NSMutableArray array];
+  NSMutableArray *paragraph = [NSMutableArray array];
+  void (^endParagraph)(void) = ^{
+    if (paragraph.count) [blocks addObject:RFParagraph(paragraph)];
+    [paragraph removeAllObjects];
+  };
+  NSUInteger i = 0;
+  while (i < lines.count) {
+    NSString *line = lines[i];
+    NSString *trimmed = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if (!trimmed.length) {
+      endParagraph();
+      i++;
+      continue;
+    }
+    if ([trimmed hasPrefix:@"```"]) { // a fenced code block, kept as plain lines
+      endParagraph();
+      NSMutableArray *code = [NSMutableArray array];
+      for (i++; i < lines.count && ![[lines[i] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] hasPrefix:@"```"]; i++)
+        [code addObject:lines[i]];
+      i++;
+      RFRichInline *out = [RFRichInline new];
+      for (NSUInteger j = 0; j < code.count; j++) {
+        if (j) [out addElement:@{@"e" : @"br"}];
+        [out addText:code[j] format:0];
+      }
+      if (code.count) [blocks addObject:@{@"e" : @"par", @"c" : [out finish]}];
+      continue;
+    }
+    if ([trimmed hasPrefix:@">"] && ![trimmed hasPrefix:@">!"]) { // a quote: its lines are blocks of their own
+      endParagraph();
+      NSMutableArray *quoted = [NSMutableArray array];
+      for (; i < lines.count; i++) {
+        NSString *q = [lines[i] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (![q hasPrefix:@">"] || [q hasPrefix:@">!"]) break;
+        q = [q substringFromIndex:1];
+        [quoted addObject:[q hasPrefix:@" "] ? [q substringFromIndex:1] : q];
+      }
+      NSArray *inner = RFBlocks(quoted);
+      if (inner.count) [blocks addObject:@{@"e" : @"blockquote", @"c" : inner}];
+      continue;
+    }
+    NSUInteger hashes = 0;
+    while (hashes < trimmed.length && hashes < 6 && [trimmed characterAtIndex:hashes] == '#') hashes++;
+    if (hashes && !paragraph.count) { // a heading
+      NSString *title = [[trimmed substringFromIndex:hashes] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"# \t"]];
+      if (title.length) [blocks addObject:@{@"e" : @"h", @"l" : @(hashes), @"c" : @[ @{@"e" : @"raw", @"t" : title} ]}];
+      i++;
+      continue;
+    }
+    NSTextCheckingResult *item = [RFListItemPattern() firstMatchInString:line options:0 range:NSMakeRange(0, line.length)];
+    if (item && !paragraph.count) { // a list: each item and the lines that carry on from it
+      BOOL ordered = isdigit([line characterAtIndex:[item rangeAtIndex:1].location]);
+      NSMutableArray *items = [NSMutableArray array];
+      while (i < lines.count) {
+        NSString *current = lines[i];
+        NSTextCheckingResult *match = [RFListItemPattern() firstMatchInString:current options:0 range:NSMakeRange(0, current.length)];
+        if (!match || isdigit([current characterAtIndex:[match rangeAtIndex:1].location]) != ordered) break;
+        NSMutableArray *itemLines = [NSMutableArray arrayWithObject:[current substringFromIndex:NSMaxRange(match.range)]];
+        for (i++; i < lines.count; i++) {
+          NSString *next = lines[i];
+          NSString *nextTrimmed = [next stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+          if (!nextTrimmed.length || [RFListItemPattern() firstMatchInString:next options:0 range:NSMakeRange(0, next.length)]) break;
+          [itemLines addObject:next];
+        }
+        [items addObject:@{@"e" : @"li", @"c" : @[ RFParagraph(itemLines) ]}];
+        while (i < lines.count && ![[lines[i] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] length] &&
+               i + 1 < lines.count && [RFListItemPattern() firstMatchInString:lines[i + 1] options:0 range:NSMakeRange(0, lines[i + 1].length)])
+          i++; // a blank line between items keeps the list going
+      }
+      [blocks addObject:@{@"e" : @"list", @"o" : @(ordered), @"c" : items}];
+      continue;
+    }
+    [paragraph addObject:line];
+    i++;
+  }
+  endParagraph();
+  return blocks;
+}
+
+// The archive's text as Reddit gives it: markdown with &, < and > written as entities.
+static NSString *RFUnescaped(NSString *body) {
+  return [[[body stringByReplacingOccurrencesOfString:@"&lt;" withString:@"<"] stringByReplacingOccurrencesOfString:@"&gt;" withString:@">"]
+      stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+}
+
+// Reddit's rich text (as the JSON string the app reads) for the markdown, after an italic label.
+NSString *RFArchiveRichText(NSString *markdown, NSString *label) {
+  NSString *normalised = [markdown stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+  NSMutableArray *document = [NSMutableArray array];
+  if (label.length) {
+    RFRichInline *out = [RFRichInline new];
+    [out addText:label format:kRFItalic];
+    [document addObject:@{@"e" : @"par", @"c" : [out finish]}];
+  }
+  [document addObjectsFromArray:RFBlocks([normalised componentsSeparatedByString:@"\n"])];
+  NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"document" : document} options:0 error:NULL];
+  return json ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] : nil;
+}
+
+#pragma mark - Restoring
+
+static NSObject *RFArchiveBadgeIconLock(void) {
+  static NSObject *lock;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ lock = [NSObject new]; });
+  return lock;
+}
+
+static NSDictionary *RFArchiveContent(NSString *body, NSString *label) {
+  NSString *markdown = [NSString stringWithFormat:@"*%@*\n\n%@", label, body];
+  NSString *preview = [[body stringByReplacingOccurrencesOfString:@"\n" withString:@" "]
+      stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+  if (preview.length > 250) preview = [preview substringToIndex:250];
+  return @{
+    @"__typename" : @"Content",
+    @"markdown" : markdown,
+    @"preview" : preview,
+    @"richtext" : RFArchiveRichText(body, label) ?: (id)NSNull.null,
+    @"richtextMedia" : @[],
+    @"translationInfo" : @{@"__typename" : @"TranslationInfo", @"isTranslated" : @NO, @"translatedLanguage" : NSNull.null},
+  };
+}
+
+// A "Recovered" badge as a flair: typename "AuthorFlair" shows it by the author's name (in plain text,
+// whatever its colour), "PostFlair" as a coloured tag on a post. Coloured with a flair template of its
+// own, as communities' coloured flairs are.
+static NSDictionary *RFArchiveBadge(NSString *typename) {
+  NSString *text = @"Recovered", *richtext = @"[{\"e\":\"text\",\"t\":\"Recovered\"}]";
+  return @{
+    @"__typename" : typename,
+    @"richtext" : richtext,
+    @"text" : text,
+    @"textColor" : @"LIGHT",
+    @"type" : @"richtext",
+    @"template" : @{
+      @"__typename" : @"FlairTemplate",
+      @"allowableContent" : @"ALL",
+      @"backgroundRGBA" : @"#D93A00FF",
+      @"id" : NSNull.null,
+      @"isEditable" : @NO,
+      @"isModOnly" : @NO,
+      @"maxEmojis" : @10,
+      @"richtext" : richtext,
+      @"text" : text,
+      @"textColor" : @"LIGHT",
+      @"type" : @"richtext",
+    },
+  };
+}
+
+static NSString *gRFArchiveBadgeIcon;
+
+void RFArchiveSetBadgeIcon(NSString *url) {
+  @synchronized(RFArchiveBadgeIconLock()) {
+    gRFArchiveBadgeIcon = [url copy];
+  }
+}
+
+// The "Recovered" badge in the place of Reddit's achievement badges ("Top 1% Commenter"), as a tag with
+// an icon by the commenter's name. nil without an icon: one without makes the app drop the comments.
+static NSDictionary *RFArchiveAchievementBadge(void) {
+  NSString *icon;
+  @synchronized(RFArchiveBadgeIconLock()) {
+    icon = gRFArchiveBadgeIcon;
+  }
+  if (!icon.length) return nil;
+  return @{
+    @"__typename" : @"AchievementBadge",
+    @"accessibilityLabel" : @"Recovered from an archive",
+    @"image" : @{@"__typename" : @"MediaSource", @"url" : icon},
+    @"label" : @"Recovered",
+  };
+}
+
+// The comment's author as Reddit describes one, from the archive's copy. nil when the archive
+// doesn't have the name either, so the comment stays without one.
+static NSDictionary *RFArchiveAuthor(NSDictionary *copy) {
+  NSString *name = copy[@"author"], *fullName = copy[@"author_fullname"];
+  if (![name isKindOfClass:NSString.class] || ![fullName isKindOfClass:NSString.class] || !name.length ||
+      [name isEqualToString:@"[deleted]"] || ![fullName hasPrefix:@"t2_"])
+    return nil;
+  NSString *prefixed = [@"u/" stringByAppendingString:name];
+  return @{
+    @"__typename" : @"Redditor",
+    @"accountType" : @"USER",
+    @"attributes" : @{
+      @"__typename" : @"RedditorAttributes",
+      @"redditHandleInfo" : @{@"__typename" : @"RedditorHandleInfo", @"displayName" : name, @"prefixedUsername" : prefixed, @"username" : name},
+      @"redditorType" : @"USER",
+      @"verificationStatus" : @"NONE",
+    },
+    @"displayName" : name,
+    @"icon" : @{@"__typename" : @"MediaSource", @"url" : @"https://www.redditstatic.com/avatars/defaults/v2/avatar_default_1.png"},
+    @"id" : fullName,
+    @"isBlocked" : @NO,
+    @"isCakeDayNow" : @NO,
+    @"profile" : @{@"__typename" : @"Profile", @"isNsfw" : @NO, @"isQuarantined" : @NO},
+  };
+}
+
+NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived) {
+  if (!data.length || !archived.count) return nil;
+  id json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
+  if (!json) return nil;
+  __block BOOL changed = NO;
+  RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
+    NSString *name = RFArchiveMissingName(item);
+    NSDictionary *copy = name ? archived[name] : nil;
+    if (![copy isKindOfClass:NSDictionary.class]) return;
+    NSString *label = RFArchiveReason(item); // the badge says it's recovered
+    if ([item[@"__typename"] isEqual:@"Comment"]) {
+      NSString *body = copy[@"body"];
+      if (RFArchiveIsPlaceholder(body)) return; // the archive only has it removed too
+      item[@"content"] = RFArchiveContent(RFUnescaped(body), label);
+      item[@"isRemoved"] = @NO;
+    } else {
+      NSString *title = copy[@"title"], *text = copy[@"selftext"];
+      if (![title isKindOfClass:NSString.class] || !title.length || [title hasPrefix:@"[ Removed"]) return;
+      item[@"title"] = RFUnescaped(title);
+      // A link or image post keeps Reddit's (empty) text: only the label is added.
+      item[@"content"] = RFArchiveContent(RFArchiveIsPlaceholder(text) ? @"" : RFUnescaped(text), label);
+    }
+    // Reddit's app shows it as removed whenever it says who removed it.
+    item[@"removedByCategory"] = NSNull.null;
+    if (![item[@"authorInfo"] isKindOfClass:NSDictionary.class]) item[@"authorInfo"] = RFArchiveAuthor(copy) ?: (id)NSNull.null;
+    // The badge goes where Reddit's achievement badges go, by the name, which needs an icon. Without
+    // one: a post's coloured tag when it has none of its own, otherwise author flair (which the app
+    // shows as plain text by the name).
+    NSDictionary *achievement = RFArchiveAchievementBadge();
+    if (achievement) item[@"authorCommunityBadge"] = achievement;
+    else if (RFArchiveIsPost(item) && ![item[@"flair"] isKindOfClass:NSDictionary.class]) item[@"flair"] = RFArchiveBadge(@"PostFlair");
+    else item[@"authorFlair"] = RFArchiveBadge(@"AuthorFlair");
+    changed = YES;
+  });
+  return changed ? [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL] : nil;
+}
+
+#pragma mark - The archive
+
+static NSURLSession *RFArchiveSession(void) {
+  static NSURLSession *session;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    config.timeoutIntervalForRequest = kRFArchiveDeadline;
+    config.HTTPAdditionalHeaders = @{@"User-Agent" : @"RedditFilter"};
+    session = [NSURLSession sessionWithConfiguration:config];
+  });
+  return session;
+}
+
+// {full name: the archive's copy, or NSNull when it doesn't have it}.
+static NSCache *RFArchiveCache(void) {
+  static NSCache *cache;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    cache = [NSCache new];
+    cache.countLimit = 5000;
+  });
+  return cache;
+}
+
+static NSDate *gRFArchiveWaitUntil; // the archive said to wait (or failed): don't ask before this
+
+static BOOL RFArchiveWaiting(void) {
+  @synchronized(RFArchiveCache()) {
+    return gRFArchiveWaitUntil && gRFArchiveWaitUntil.timeIntervalSinceNow > 0;
+  }
+}
+
+static void RFArchiveWait(NSHTTPURLResponse *response) {
+  double seconds = [[response valueForHTTPHeaderField:@"X-RateLimit-Reset"] doubleValue];
+  if (seconds <= 0 || seconds > 600) seconds = 60;
+  @synchronized(RFArchiveCache()) {
+    gRFArchiveWaitUntil = [NSDate dateWithTimeIntervalSinceNow:seconds];
+  }
+}
+
+// Asks the archive for one kind ("comments" or "posts") of full names, all with the same prefix.
+static void RFArchiveLookUp(NSString *kind, NSArray<NSString *> *names, void (^done)(NSDictionary<NSString *, NSDictionary *> *found)) {
+  NSString *prefix = [kind isEqualToString:@"posts"] ? @"t3_" : @"t1_";
+  NSMutableArray *bare = [NSMutableArray array];
+  for (NSString *name in names) [bare addObject:[name substringFromIndex:3]];
+  NSURLComponents *components = [NSURLComponents componentsWithString:[kRFArchiveURL stringByAppendingFormat:@"%@/ids", kind]];
+  components.queryItems = @[ [NSURLQueryItem queryItemWithName:@"ids" value:[bare componentsJoinedByString:@","]] ];
+  [[RFArchiveSession() dataTaskWithURL:components.URL
+                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                       NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
+                       if (error || http.statusCode != 200) {
+                         // Rate limited or failing: leave it alone for a while. A timeout isn't the
+                         // archive's fault, so it's simply tried again next time.
+                         if (http) RFArchiveWait(http);
+                         return done(nil);
+                       }
+                       id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+                       NSArray *items = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+                       if (![items isKindOfClass:NSArray.class]) return done(nil);
+                       NSMutableDictionary *found = [NSMutableDictionary dictionary];
+                       for (NSDictionary *item in items) {
+                         NSString *identifier = [item isKindOfClass:NSDictionary.class] ? item[@"id"] : nil;
+                         if ([identifier isKindOfClass:NSString.class] && identifier.length)
+                           found[[prefix stringByAppendingString:identifier]] = item;
+                       }
+                       // Remember what it didn't have too, so it isn't asked again.
+                       for (NSString *name in names) [RFArchiveCache() setObject:found[name] ?: (id)NSNull.null forKey:name];
+                       done(found);
+                     }] resume];
+}
+
+void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary<NSString *, NSDictionary *> *found)) {
+  NSMutableDictionary *found = [NSMutableDictionary dictionary];
+  NSMutableArray *comments = [NSMutableArray array], *posts = [NSMutableArray array];
+  for (NSString *name in names) {
+    id cached = [RFArchiveCache() objectForKey:name];
+    if ([cached isKindOfClass:NSDictionary.class]) found[name] = cached;
+    else if (!cached) [[name hasPrefix:@"t3_"] ? posts : comments addObject:name];
+  }
+  if ((!comments.count && !posts.count) || RFArchiveWaiting()) return completion(found);
+
+  __block BOOL finished = NO;
+  void (^finish)(void) = ^{
+    NSDictionary *result;
+    @synchronized(found) {
+      if (finished) return;
+      finished = YES;
+      result = [found copy];
+    }
+    completion(result);
+  };
+  dispatch_group_t group = dispatch_group_create();
+  for (NSString *kind in @[ @"comments", @"posts" ]) {
+    NSArray *wanted = [kind isEqualToString:@"posts"] ? posts : comments;
+    for (NSUInteger start = 0; start < wanted.count; start += kRFArchiveBatch) {
+      NSArray *batch = [wanted subarrayWithRange:NSMakeRange(start, MIN(kRFArchiveBatch, wanted.count - start))];
+      dispatch_group_enter(group);
+      RFArchiveLookUp(kind, batch, ^(NSDictionary *more) {
+        @synchronized(found) {
+          if (more) [found addEntriesFromDictionary:more];
+        }
+        dispatch_group_leave(group);
+      });
+    }
+  }
+  dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+  dispatch_group_notify(group, queue, finish);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFArchiveDeadline * NSEC_PER_SEC)), queue, finish);
+}

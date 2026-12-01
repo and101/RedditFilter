@@ -125,6 +125,15 @@ bodyTextColor
 metaTextColor
 contentStrong
 contentWeak
+# Show removed posts and comments (ArchiveRestore.m): how Reddit marks them, and what is put back
+removedByCategory
+isRemoved
+richtext
+authorInfo
+redditHandleInfo
+SubredditPost
+authorCommunityBadge
+AchievementBadge
 
 [legacy]
 # Before Reddit 2026.46

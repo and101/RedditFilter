@@ -22,6 +22,7 @@ typedef struct {
   BOOL redgifsHD; // prefer the larger HD file
   BOOL redgifsHDWiFiOnly; // keep HD for Wi-Fi, rather than mobile data or Low Data Mode
   BOOL cleanShareLinks; // share plain links instead of Reddit's /s/ links tied to the account
+  BOOL archiveRestore; // put back removed posts' and comments' text from an archive (not a filter)
 } RFPrefs;
 
 #ifdef __cplusplus

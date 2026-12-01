@@ -1,0 +1,145 @@
+// Run with ./tests/run.sh
+//
+// Show removed posts and comments (ArchiveRestore.m): finding what Reddit sent without its text, putting
+// the archive's copy back, and turning its markdown into Reddit's rich text. Shaped like Reddit's answers.
+#import <Foundation/Foundation.h>
+#import "ArchiveRestore.h"
+
+static void Check(BOOL condition, NSString *message) {
+  if (!condition) {
+    NSLog(@"FAIL: %@", message);
+    exit(1);
+  }
+}
+
+static NSData *JSON(id object) { return [NSJSONSerialization dataWithJSONObject:object options:0 error:NULL]; }
+static id Parse(NSData *data) { return [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]; }
+
+static NSDictionary *Content(NSString *markdown) {
+  return @{@"__typename" : @"Content", @"markdown" : markdown, @"preview" : markdown, @"richtext" : @"{\"document\":[]}"};
+}
+
+static NSDictionary *RedditComment(NSString *identifier, id content, id category, BOOL isRemoved, id author) {
+  return @{@"__typename" : @"Comment", @"id" : identifier, @"content" : content ?: NSNull.null,
+           @"removedByCategory" : category ?: NSNull.null, @"isRemoved" : @(isRemoved), @"authorInfo" : author ?: NSNull.null};
+}
+
+static NSArray *RichBlocks(NSString *richtext) {
+  return Parse([richtext dataUsingEncoding:NSUTF8StringEncoding])[@"document"];
+}
+
+// A post without a tag of its own gets the badge as its (coloured) post flair.
+static NSString *restoredPostBadge(NSArray *trees) { return trees[5][@"node"][@"flair"][@"text"]; }
+
+int main(void) {
+  @autoreleasepool {
+    NSDictionary *someone = @{@"__typename" : @"Redditor", @"id" : @"t2_live", @"displayName" : @"live"};
+    NSDictionary *post = @{
+      @"__typename" : @"SubredditPost", @"id" : @"t3_post1", @"title" : @"[ Removed by moderator ]",
+      @"content" : @{@"__typename" : @"Content", @"markdown" : @""}, @"removedByCategory" : @"MODERATOR",
+      @"authorInfo" : someone
+    };
+    NSDictionary *answer = @{@"data" : @{@"postInfoById" : @{
+      @"__typename" : @"SubredditPost", @"id" : @"t3_live", @"title" : @"Fine", @"removedByCategory" : NSNull.null,
+      @"commentForest" : @{@"trees" : @[
+        @{@"node" : RedditComment(@"t1_removed", nil, @"MODERATOR", YES, nil)},
+        @{@"node" : RedditComment(@"t1_deleted", Content(@"[deleted]"), @"DELETED", NO, nil)},
+        @{@"node" : RedditComment(@"t1_quiet", Content(@"[removed]"), nil, NO, nil)},
+        @{@"node" : RedditComment(@"t1_fine", Content(@"Hello"), nil, NO, someone)},
+        @{@"node" : RedditComment(@"t1_removed", nil, @"MODERATOR", YES, nil)}, // the same comment again
+        @{@"node" : post},
+      ]}
+    }}};
+    NSData *data = JSON(answer);
+
+    // Finding them
+    NSArray *missing = RFArchiveMissingNames(data);
+    Check([missing isEqual:(@[ @"t1_removed", @"t1_deleted", @"t1_quiet", @"t3_post1" ])],
+          [NSString stringWithFormat:@"Find removed, deleted and placeholder comments and removed posts once each: %@", missing]);
+    Check(RFArchiveMissingNames(JSON(@{@"data" : @{@"x" : RedditComment(@"t1_a", Content(@"Hi"), nil, NO, someone)}})).count == 0,
+          @"Leave comments with their text alone");
+    Check(RFArchiveMissingNames(JSON(@{@"data" : @{@"x" : RedditComment(@"t1_a", Content(@"Still here"), @"MODERATOR", YES, someone)}})).count == 0,
+          @"Leave removed comments Reddit still sent the text of alone");
+    Check(RFArchiveMissingNames(nil).count == 0 && RFArchiveMissingNames([@"not json" dataUsingEncoding:NSUTF8StringEncoding]).count == 0,
+          @"Find nothing in an empty or broken answer");
+
+    // Putting them back
+    NSDictionary *archived = @{
+      @"t1_removed" : @{@"id" : @"removed", @"body" : @"Original &amp; **bold**", @"author" : @"writer", @"author_fullname" : @"t2_writer"},
+      @"t1_deleted" : @{@"id" : @"deleted", @"body" : @"[deleted]", @"author" : @"[deleted]"},
+      @"t1_quiet" : @{@"id" : @"quiet", @"body" : @"Quiet one", @"author" : @"[deleted]"},
+      @"t3_post1" : @{@"id" : @"post1", @"title" : @"Real title", @"selftext" : @"Real text", @"author" : @"poster", @"author_fullname" : @"t2_poster"},
+    };
+    NSData *restoredData = RFArchiveRestored(data, archived);
+    Check(restoredData != nil, @"Change the answer when the archive has copies");
+    NSArray *trees = Parse(restoredData)[@"data"][@"postInfoById"][@"commentForest"][@"trees"];
+    NSDictionary *removed = trees[0][@"node"];
+    Check([removed[@"content"][@"markdown"] isEqualToString:@"*Removed by moderators*\n\nOriginal & **bold**"],
+          [NSString stringWithFormat:@"Put the text back, unescaped, after a label: %@", removed[@"content"][@"markdown"]]);
+    Check([removed[@"isRemoved"] isEqual:@NO] && removed[@"removedByCategory"] == NSNull.null,
+          @"Stop the app showing a restored comment as removed");
+    Check([removed[@"authorInfo"][@"id"] isEqual:@"t2_writer"] &&
+              [removed[@"authorInfo"][@"attributes"][@"redditHandleInfo"][@"username"] isEqual:@"writer"],
+          @"Give a restored comment its author from the archive");
+    Check([removed[@"authorFlair"][@"text"] isEqual:@"Recovered"] && [restoredPostBadge(trees) isEqual:@"Recovered"],
+          @"Mark restored comments and posts with a Recovered badge");
+    Check(trees[3][@"node"][@"authorFlair"] == nil, @"Leave other comments' flair alone");
+    NSArray *blocks = RichBlocks(removed[@"content"][@"richtext"]);
+    Check(blocks.count == 2 && [blocks[0][@"c"][0][@"f"] isEqual:(@[ @[ @2, @0, @21 ] ])], @"Make the label an italic paragraph");
+    Check([blocks[1][@"c"][0] isEqual:(@{@"e" : @"text", @"t" : @"Original & bold", @"f" : @[ @[ @1, @11, @4 ] ]})],
+          [NSString stringWithFormat:@"Give the text its formatting: %@", blocks[1]]);
+    Check(trees[4][@"node"][@"content"] != NSNull.null, @"Restore every copy of a comment that appears twice");
+    NSDictionary *deleted = trees[1][@"node"];
+    Check([deleted[@"content"][@"markdown"] isEqualToString:@"[deleted]"] && [deleted[@"removedByCategory"] isEqual:@"DELETED"],
+          @"Leave a comment the archive only has deleted too as Reddit sent it");
+    NSDictionary *quiet = trees[2][@"node"];
+    Check([quiet[@"content"][@"markdown"] hasSuffix:@"Quiet one"] && quiet[@"authorInfo"] == NSNull.null,
+          @"Restore a placeholder comment, without an author the archive doesn't have");
+    NSDictionary *fine = trees[3][@"node"];
+    Check([fine[@"content"][@"markdown"] isEqualToString:@"Hello"] && [fine[@"authorInfo"] isEqual:someone], @"Leave other comments alone");
+    NSDictionary *restoredPost = trees[5][@"node"];
+    Check([restoredPost[@"title"] isEqualToString:@"Real title"] && [restoredPost[@"content"][@"markdown"] hasSuffix:@"Real text"] &&
+              restoredPost[@"removedByCategory"] == NSNull.null,
+          @"Give a removed post its title and text back");
+    Check([restoredPost[@"authorInfo"] isEqual:someone], @"Keep the author Reddit still sent for a post");
+    NSMutableDictionary *flaired = [post mutableCopy];
+    flaired[@"flair"] = @{@"__typename" : @"PostFlair", @"text" : @"Meta"};
+    NSDictionary *flairedPost = Parse(RFArchiveRestored(JSON(@{@"data" : @{@"postInfoById" : flaired}}), archived))[@"data"][@"postInfoById"];
+    Check([flairedPost[@"flair"][@"text"] isEqual:@"Meta"] && [flairedPost[@"authorFlair"][@"text"] isEqual:@"Recovered"],
+          @"Keep a post's own tag, with the badge by its author instead");
+    Check(RFArchiveRestored(data, @{}) == nil && RFArchiveRestored(data, @{@"t1_deleted" : archived[@"t1_deleted"]}) == nil,
+          @"Leave the answer alone when the archive has nothing to add");
+
+    // With an icon, both get the badge with an icon by the name instead.
+    RFArchiveSetBadgeIcon(@"data:image/png;base64,AAAA");
+    NSArray *iconTrees = Parse(RFArchiveRestored(data, archived))[@"data"][@"postInfoById"][@"commentForest"][@"trees"];
+    for (NSNumber *index in @[ @0, @5 ]) {
+      NSDictionary *node = iconTrees[index.integerValue][@"node"];
+      Check([node[@"authorCommunityBadge"][@"label"] isEqual:@"Recovered"] &&
+                [node[@"authorCommunityBadge"][@"image"][@"url"] isEqual:@"data:image/png;base64,AAAA"] &&
+                node[@"authorFlair"] == nil && node[@"flair"] == nil,
+            @"Give restored comments and posts the badge with an icon when there is one");
+    }
+    RFArchiveSetBadgeIcon(nil);
+
+    // Markdown to rich text
+    NSArray *rich = RichBlocks(RFArchiveRichText(@"See [docs](https://e.com), r/pics and /u/name\n\n> quoted\n\n- one\n- two\n\n1. first\n\n# Head\nline one  \nline two", nil));
+    Check([rich[0][@"c"] isEqual:(@[ @{@"e" : @"text", @"t" : @"See "}, @{@"e" : @"link", @"t" : @"docs", @"u" : @"https://e.com"},
+                                     @{@"e" : @"text", @"t" : @", "}, @{@"e" : @"r/", @"l" : @NO, @"t" : @"pics"},
+                                     @{@"e" : @"text", @"t" : @" and "}, @{@"e" : @"u/", @"l" : @YES, @"t" : @"name"} ])],
+          [NSString stringWithFormat:@"Turn links and names into their elements: %@", rich[0]]);
+    Check([rich[1][@"e"] isEqual:@"blockquote"] && [rich[1][@"c"][0][@"c"][0][@"t"] isEqual:@"quoted"], @"Make quotes");
+    Check([rich[2][@"e"] isEqual:@"list"] && [rich[2][@"o"] isEqual:@NO] && [rich[2][@"c"] count] == 2, @"Make bulleted lists");
+    Check([rich[3][@"e"] isEqual:@"list"] && [rich[3][@"o"] isEqual:@YES], @"Keep numbered lists separate from bulleted ones");
+    Check([rich[4] isEqual:(@{@"e" : @"h", @"l" : @1, @"c" : @[ @{@"e" : @"raw", @"t" : @"Head"} ]})], @"Make headings");
+    Check([[rich[5][@"c"] valueForKey:@"e"] isEqual:(@[ @"text", @"br", @"text" ])], @"Keep line breaks after two spaces");
+    NSArray *plain = RichBlocks(RFArchiveRichText(@"~~gone~~ `code` >!secret!< snake_case_word a\\*b", nil));
+    Check([plain[0][@"c"] isEqual:(@[ @{@"e" : @"text", @"t" : @"gone code secret snake_case_word a*b"} ])],
+          [NSString stringWithFormat:@"Keep what rich text can't show safely as plain text: %@", plain[0]]);
+    Check([RichBlocks(RFArchiveRichText(@"Hello **world**", nil))[0][@"c"][0] isEqual:(@{@"e" : @"text", @"t" : @"Hello world", @"f" : @[ @[ @1, @6, @5 ] ]})],
+          @"Bold only what's between the markers");
+
+    NSLog(@"ArchiveRestore tests passed");
+  }
+  return 0;
+}

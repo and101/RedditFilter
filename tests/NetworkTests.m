@@ -30,6 +30,12 @@ void RFScreenRestoreCustomFeedRequest(NSURLRequest *request) {}
 void RFScreenRestoreFeedPage(NSString *operation, NSURLRequest *request) {}
 void RFScreenRestoreForgetComments(void) {}
 
+// Show removed posts and comments asks a public archive (ArchiveRestore.m), which isn't part of this test.
+NSArray<NSString *> *RFArchiveMissingNames(NSData *data) { return @[]; }
+NSData *RFArchiveRestored(NSData *data, NSDictionary *archived) { return nil; }
+void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary *found)) { completion(@{}); }
+void RFArchiveSetBadgeIcon(NSString *url) {}
+
 // Browser login lives in LoginHelper.x, which isn't part of this test.
 NSString *RFPendingWebSession(void) { return nil; }
 void RFClearPendingWebSession(void) {}

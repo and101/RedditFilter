@@ -34,7 +34,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFAwards, RFScores, RFColoured, RFApollo, RFKeywordComments, RFKeywordReplies,
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
-  RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts,
+  RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -99,6 +99,8 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/home,icon_home", NO},
     {kRedditFilterSwipePosts, @"Swipe posts", @"Upvote, downvote or save from a feed",
      @"rpl3/swipeLeft,rpl3/upvote,icon_upvote", NO},
+    {kRedditFilterArchiveRestore, @"Show removed", @"Posts and comments, from an archive",
+     @"rpl3/history,rpl3/hide,icon_hide", NO},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;
@@ -448,7 +450,7 @@ typedef NS_ENUM(NSInteger, RFSection) {
   RFSectionDebug,
   RFSectionAppearance, RFSectionRootFilters, RFSectionDisplay, RFSectionMore, RFSectionFeed,
   RFSectionExperimental, RFSectionRestoreOptions, RFSectionPrivacy, RFSectionHome, RFSectionPostSwipe,
-  RFSectionSwipeHaptics, RFSectionFilterChecks, RFSectionAppChecks, RFSectionResetChecks,
+  RFSectionSwipeHaptics, RFSectionFilterChecks, RFSectionAppChecks, RFSectionResetChecks, RFSectionArchive,
 };
 
 // The IPA includes the Safari extension unless it was built without it.
@@ -498,7 +500,7 @@ static NSArray<NSNumber *> *RFSections(id settings) {
   switch (RFCurrentPage(settings)) {
     case RFPagePosts: return RFShowsHomeSection() ? @[@(RFSectionFilters), @(RFSectionHome)] : @[@(RFSectionFilters)];
     case RFPageExperimental: return @[@(RFSectionFeed), @(RFSectionRestoreOptions)];
-    case RFPageAppearance: return @[@(RFSectionAppearance)];
+    case RFPageAppearance: return @[@(RFSectionAppearance), @(RFSectionArchive)];
     case RFPageCollapse:
       return @[@(RFSectionSwipe), @(RFSectionCollapse), @(RFSectionPostSwipe), @(RFSectionSwipeHaptics)];
     case RFPageRedgifs: return @[@(RFSectionRedgifs)];
@@ -526,6 +528,7 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
     case RFSectionRedgifs: return @[@(RFDirect), @(RFSD), @(RFMobileSD)];
     case RFSectionPrivacy: return @[@(RFCleanShare), @(RFBlockTrackers)];
     case RFSectionHome: return @[@(RFStartFollowing)];
+    case RFSectionArchive: return @[@(RFArchiveRestore)];
     case RFSectionPostSwipe: return @[@(RFSwipePosts)];
     case RFSectionSwipeHaptics: return @[@(RFHaptics)];
     default: return @[];
@@ -644,6 +647,10 @@ static NSString *RFFooterText(id settings, NSInteger section) {
       return @"Use Reddit for a minute, then share the report. Nothing leaves your device unless you copy or share "
              @"it. Results are cleared when Reddit closes or you turn off \"Diagnostics\".";
     case RFSectionAbout: return @"Based on original work by level3tjg and NicholasBly.";
+    case RFSectionArchive:
+      return @"\"Show removed\" looks up removed and deleted posts and comments in Arctic Shift, a free public "
+             @"archive of Reddit, and sends it their IDs. It can only show what the archive saved before they were "
+             @"removed, and a post with removed comments can take a moment longer to open.";
     case RFSectionHome: return @"Reddit opens Home on the tab you last used. This opens it on Following every time.";
     case RFSectionPrivacy:
       return @"Reddit's share links (…/s/…) are tied to your account, so Reddit can link everyone who opens one back "
