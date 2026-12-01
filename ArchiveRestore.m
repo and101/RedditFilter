@@ -579,16 +579,215 @@ static BOOL RFArchiveAddDeletedPostComment(id json, NSDictionary *archived) {
   return YES;
 }
 
+#pragma mark - A post its author deleted, as a real post
+
+// The post on a post page's answer, when it's one its author deleted.
+static NSDictionary *RFArchiveDeletedPagePost(id json) {
+  NSDictionary *post = [json isKindOfClass:NSDictionary.class] && [json[@"data"] isKindOfClass:NSDictionary.class]
+                           ? json[@"data"][@"postInfoById"]
+                           : nil;
+  return [post isKindOfClass:NSDictionary.class] && [post[@"__typename"] isEqual:@"DeletedSubredditPost"] ? post : nil;
+}
+
+NSDictionary<NSString *, NSString *> *RFArchiveDeletedPostCommunity(NSData *data) {
+  if (!data.length) return nil;
+  NSDictionary *post = RFArchiveDeletedPagePost([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]);
+  NSDictionary *community = [post[@"subreddit"] isKindOfClass:NSDictionary.class] ? post[@"subreddit"] : nil;
+  NSString *identifier = community[@"id"], *name = community[@"name"];
+  if (![identifier isKindOfClass:NSString.class] || ![identifier hasPrefix:@"t5_"] || ![name isKindOfClass:NSString.class] || !name.length)
+    return nil;
+  return @{@"id" : identifier, @"name" : name};
+}
+
+NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId) {
+  if (!data.length || !communityId.length) return nil;
+  id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+  NSDictionary *post = [json isKindOfClass:NSDictionary.class] && [json[@"data"] isKindOfClass:NSDictionary.class]
+                           ? json[@"data"][@"postInfoById"]
+                           : nil;
+  if (![post isKindOfClass:NSDictionary.class] || ![post[@"__typename"] isEqual:@"SubredditPost"]) return nil;
+  NSDictionary *community = post[@"subreddit"];
+  // A whole post of that community, as Reddit shows a live one: its community in full, and nothing taken away.
+  if (![community isKindOfClass:NSDictionary.class] || ![community[@"id"] isEqual:communityId] || community.count < 8 ||
+      ![post[@"authorInfo"] isKindOfClass:NSDictionary.class] || ![post[@"outboundLink"] isKindOfClass:NSDictionary.class] ||
+      [post[@"removedByCategory"] isKindOfClass:NSString.class] || [post[@"commentForest"] isKindOfClass:NSDictionary.class])
+    return nil;
+  return post;
+}
+
+static id RFArchiveMutableCopy(id object) {
+  if (!object || object == NSNull.null) return object;
+  NSData *data = [NSJSONSerialization dataWithJSONObject:@[ object ] options:0 error:NULL];
+  NSArray *copy = data ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL] : nil;
+  return copy.firstObject;
+}
+
+// The author as the live post describes its own, with the archive's name and ID and the default avatar.
+static id RFArchivePostAuthor(NSDictionary *copy, NSDictionary *liveAuthor) {
+  NSDictionary *plain = RFArchiveAuthor(copy);
+  if (!plain) return NSNull.null; // Reddit sends a deleted post's author as null too
+  NSMutableDictionary *author = [liveAuthor isKindOfClass:NSDictionary.class] ? RFArchiveMutableCopy(liveAuthor) : nil;
+  if (!author) return plain;
+  NSString *name = plain[@"displayName"];
+  author[@"id"] = plain[@"id"];
+  author[@"displayName"] = name;
+  author[@"accountType"] = @"USER";
+  author[@"isBlocked"] = @NO;
+  author[@"isCakeDayNow"] = @NO;
+  if (author[@"profileExemptedExperiments"]) author[@"profileExemptedExperiments"] = @[];
+  if (author[@"snoovatarIcon"]) author[@"snoovatarIcon"] = NSNull.null;
+  if (author[@"icon"]) author[@"icon"] = plain[@"icon"];
+  NSMutableDictionary *attributes = [author[@"attributes"] isKindOfClass:NSMutableDictionary.class] ? author[@"attributes"] : nil;
+  NSMutableDictionary *handle = [attributes[@"redditHandleInfo"] isKindOfClass:NSMutableDictionary.class] ? attributes[@"redditHandleInfo"] : nil;
+  if (handle) [handle addEntriesFromDictionary:plain[@"attributes"][@"redditHandleInfo"]];
+  if (attributes[@"redditorType"]) attributes[@"redditorType"] = @"USER";
+  if (attributes[@"verificationStatus"]) attributes[@"verificationStatus"] = @"NONE";
+  NSMutableDictionary *profile = [author[@"profile"] isKindOfClass:NSMutableDictionary.class] ? author[@"profile"] : nil;
+  if (profile[@"isNsfw"]) profile[@"isNsfw"] = @NO;
+  NSMutableDictionary *styles = [profile[@"styles"] isKindOfClass:NSMutableDictionary.class] ? profile[@"styles"] : nil;
+  if (styles[@"legacyIcon"]) styles[@"legacyIcon"] = plain[@"icon"];
+  if (styles[@"legacyPrimaryColor"]) styles[@"legacyPrimaryColor"] = NSNull.null;
+  return author;
+}
+
+// A post its author deleted, made into a whole post from a live post of the same community (which has
+// every field the app needs, and the community in full): what Reddit still says about the post (its
+// ID, link, time, comment count), the archive's title, text and author, and everything else plain and
+// locked, so nothing of the live post shows. A link or image post shows its link in the text.
+static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy, NSDictionary *live) {
+  NSString *name = [deleted[@"id"] isKindOfClass:NSString.class] ? deleted[@"id"] : nil;
+  NSString *title = [copy[@"title"] isKindOfClass:NSString.class] ? copy[@"title"] : nil;
+  NSString *permalink = [deleted[@"permalink"] isKindOfClass:NSString.class] ? deleted[@"permalink"] : nil;
+  NSDictionary *community = [live[@"subreddit"] isKindOfClass:NSDictionary.class] ? live[@"subreddit"] : nil;
+  if (![name hasPrefix:@"t3_"] || !title.length || [title isEqualToString:@"[deleted by user]"] || ![permalink hasPrefix:@"/"] || !community)
+    return nil;
+  NSMutableDictionary *post = RFArchiveMutableCopy(live);
+  if (![post isKindOfClass:NSMutableDictionary.class]) return nil;
+
+  NSMutableString *body = [NSMutableString string];
+  NSString *text = [copy[@"selftext"] isKindOfClass:NSString.class] ? copy[@"selftext"] : nil;
+  if (!RFArchiveIsPlaceholder(text)) [body appendString:RFUnescaped(text)];
+  NSString *link = [copy[@"url"] isKindOfClass:NSString.class] ? copy[@"url"] : nil;
+  if ([copy[@"is_self"] isEqual:@NO] && [link hasPrefix:@"http"]) [body appendFormat:@"%@%@", body.length ? @"\n\n" : @"", RFUnescaped(link)];
+  NSMutableDictionary *content = [RFArchiveContent(body, @"Deleted") mutableCopy];
+  // Only the fields the live post's content has.
+  if ([post[@"content"] isKindOfClass:NSDictionary.class])
+    for (NSString *key in [content allKeys])
+      if (!post[@"content"][key]) [content removeObjectForKey:key];
+
+  NSString *url = [@"https://www.reddit.com" stringByAppendingString:permalink];
+  NSMutableDictionary *outbound = [post[@"outboundLink"] isKindOfClass:NSMutableDictionary.class] ? post[@"outboundLink"] : nil;
+  outbound[@"url"] = url;
+  NSMutableDictionary *stats = [post[@"postStats"] isKindOfClass:NSMutableDictionary.class] ? post[@"postStats"] : nil;
+  for (NSString *key in [stats allKeys])
+    if ([stats[key] isKindOfClass:NSNumber.class]) stats[key] = @0;
+  NSMutableDictionary *privateStats = [post[@"postStatsPrivate"] isKindOfClass:NSMutableDictionary.class] ? post[@"postStatsPrivate"] : nil;
+  for (NSString *key in [privateStats allKeys])
+    if (![key isEqualToString:@"__typename"]) privateStats[key] = NSNull.null;
+  NSDictionary *achievement = RFArchiveAchievementBadge();
+  NSNumber *score = [copy[@"score"] isKindOfClass:NSNumber.class] ? copy[@"score"] : @0;
+  NSNumber *ratio = [copy[@"upvote_ratio"] isKindOfClass:NSNumber.class] ? copy[@"upvote_ratio"] : @1;
+
+  // From Reddit's deleted post, as it still describes it.
+  for (NSString *key in @[ @"id", @"createdAt", @"editedAt", @"permalink", @"commentCount", @"discussionType", @"suggestedCommentSort" ])
+    post[key] = deleted[key] ?: (id)NSNull.null;
+  if (![post[@"commentCount"] isKindOfClass:NSNumber.class]) post[@"commentCount"] = @0;
+  if (![post[@"discussionType"] isKindOfClass:NSString.class]) post[@"discussionType"] = @"COMMENT";
+  // From the archive.
+  post[@"title"] = RFUnescaped(title);
+  post[@"content"] = content;
+  post[@"authorInfo"] = RFArchivePostAuthor(copy, live[@"authorInfo"]);
+  post[@"score"] = score;
+  post[@"upvoteRatio"] = ratio;
+  post[@"isNsfw"] = @([copy[@"over_18"] isEqual:@YES]);
+  post[@"isSpoiler"] = @([copy[@"spoiler"] isEqual:@YES]);
+  // Plain, locked and recovered. The archived flag makes the app say votes and comments can't be added.
+  [post addEntriesFromDictionary:@{
+    @"__typename" : @"SubredditPost",
+    @"authorCommunityBadge" : achievement ?: (id)NSNull.null,
+    @"authorFlair" : NSNull.null,
+    @"authorOnlyInfo" : NSNull.null,
+    @"automatedFeedback" : NSNull.null,
+    @"awardings" : @[],
+    @"crosspostCount" : NSNull.null,
+    @"crosspostRoot" : NSNull.null,
+    @"crowdControlLevel" : @"OFF",
+    @"devvit" : NSNull.null,
+    @"distinguishedAs" : NSNull.null,
+    @"domain" : [@"self." stringByAppendingString:[community[@"name"] isKindOfClass:NSString.class] ? community[@"name"] : @"reddit"],
+    @"flair" : achievement ? (id)NSNull.null : RFArchiveBadge(@"PostFlair"),
+    @"gallery" : NSNull.null,
+    @"isActiveComments" : @NO,
+    @"isArchived" : @YES,
+    @"isAuthorBlocked" : @NO,
+    @"isCommercialCommunication" : @NO,
+    @"isContestMode" : @NO,
+    @"isCreatedFromAdsUi" : @NO,
+    @"isCrosspostable" : @NO,
+    @"isCrowdControlFilterEnabled" : @NO,
+    @"isFollowed" : @NO,
+    @"isGildable" : @NO,
+    @"isHidden" : @NO,
+    @"isLocked" : @YES,
+    @"isOriginalContent" : @NO,
+    @"isOwnPost" : @NO,
+    @"isPollIncluded" : @NO,
+    @"isSaved" : @NO,
+    @"isScoreHidden" : @NO,
+    @"isSelfPost" : @YES,
+    @"isStickied" : @NO,
+    @"isTextEditable" : @NO,
+    @"isThumbnailEnabled" : @NO,
+    @"isTranslatable" : @NO,
+    @"isTranslated" : @NO,
+    @"languageCode" : NSNull.null,
+    @"linkedComment" : NSNull.null,
+    @"liveCommentsWebsocket" : NSNull.null,
+    @"media" : NSNull.null,
+    @"moderationInfo" : NSNull.null,
+    @"poll" : NSNull.null,
+    @"postEventInfo" : NSNull.null,
+    @"removedByCategory" : NSNull.null,
+    @"thumbnail" : NSNull.null,
+    @"tombstone" : NSNull.null,
+    @"translatedLanguage" : NSNull.null,
+    @"trend" : NSNull.null,
+    @"url" : url,
+    @"voteState" : @"NONE",
+  }];
+  return post;
+}
+
 NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived) {
   return RFArchiveRestoredPage(data, archived, YES);
 }
 
 NSData *RFArchiveRestoredPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage) {
+  return RFArchiveRestoredPostPage(data, archived, firstPage, nil);
+}
+
+NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage, NSDictionary *livePost) {
   if (!data.length || !archived.count) return nil;
   id json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
   if (!json) return nil;
   __block BOOL changed = RFArchiveDropDeletedPosts(json, archived);
-  if (firstPage) changed |= RFArchiveAddDeletedPostComment(json, archived);
+  // A post its author deleted, on its own page: with a live post of its community to copy, the post
+  // itself is made whole (the comments answer, which holds it too, is left as Reddit sent it, which
+  // keeps the comments locked). Without one, its archived copy is pinned as the first comment.
+  NSDictionary *deleted = RFArchiveDeletedPagePost(json);
+  NSDictionary *deletedCopy = [deleted[@"id"] isKindOfClass:NSString.class] ? archived[deleted[@"id"]] : nil;
+  // Decided the same way for both answers (the comments one doesn't have the post's link).
+  NSString *deletedTitle = [deletedCopy isKindOfClass:NSDictionary.class] && [deletedCopy[@"title"] isKindOfClass:NSString.class] ? deletedCopy[@"title"] : nil;
+  BOOL makeWhole = deleted && livePost && deletedTitle.length && ![deletedTitle isEqualToString:@"[deleted by user]"];
+  if (makeWhole) {
+    NSDictionary *realPost = deleted[@"commentForest"] ? nil : RFArchiveRealPost(deleted, deletedCopy, livePost);
+    if (realPost) {
+      json[@"data"][@"postInfoById"] = realPost;
+      changed = YES;
+    }
+  } else if (firstPage) {
+    changed |= RFArchiveAddDeletedPostComment(json, archived);
+  }
   RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
     if ([item[@"__typename"] isEqual:@"DeletedSubredditPost"]) return; // nothing to fill in
     NSString *name = RFArchiveMissingName(item);
@@ -755,13 +954,12 @@ static void RFArchiveSearchOnce(NSURL *url, void (^done)(NSArray *items, NSInteg
                      }] resume];
 }
 
+// Sends a search (kind "posts" or "comments") after the ones before it.
+static void RFArchiveSearch(NSString *kind, NSArray<NSURLQueryItem *> *query, void (^completion)(NSArray<NSDictionary *> *items));
+
 void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit,
                             void (^completion)(NSArray<NSDictionary *> *items)) {
-  static dispatch_queue_t searches;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{ searches = dispatch_queue_create("RedditFilter.ArchiveSearches", DISPATCH_QUEUE_SERIAL); });
   if (!username.length || RFArchiveWaiting()) return completion(nil);
-  NSURLComponents *components = [NSURLComponents componentsWithString:[kRFArchiveURL stringByAppendingFormat:@"%@/search", kind]];
   NSMutableArray *query = [@[
     [NSURLQueryItem queryItemWithName:@"author" value:username],
     [NSURLQueryItem queryItemWithName:@"limit" value:[NSString stringWithFormat:@"%lu", (unsigned long)limit]],
@@ -769,6 +967,35 @@ void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, do
   ] mutableCopy];
   if (before > 0) [query addObject:[NSURLQueryItem queryItemWithName:@"before" value:[NSString stringWithFormat:@"%.0f", before]]];
   if (after > 0) [query addObject:[NSURLQueryItem queryItemWithName:@"after" value:[NSString stringWithFormat:@"%.0f", after]]];
+  RFArchiveSearch(kind, query, completion);
+}
+
+void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray<NSString *> *names)) {
+  if (!community.length || RFArchiveWaiting()) return completion(nil);
+  NSArray *query = @[
+    [NSURLQueryItem queryItemWithName:@"subreddit" value:community],
+    [NSURLQueryItem queryItemWithName:@"limit" value:@"10"],
+    [NSURLQueryItem queryItemWithName:@"sort" value:@"desc"],
+    [NSURLQueryItem queryItemWithName:@"fields" value:@"id,author"],
+  ];
+  RFArchiveSearch(@"posts", query, ^(NSArray<NSDictionary *> *items) {
+    if (!items) return completion(nil);
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSDictionary *item in items) {
+      if (![item isKindOfClass:NSDictionary.class] || ![item[@"id"] isKindOfClass:NSString.class] || ![item[@"id"] length]) continue;
+      NSString *author = [item[@"author"] isKindOfClass:NSString.class] ? item[@"author"] : nil;
+      if (!author.length || [author isEqualToString:@"[deleted]"]) continue;
+      [names addObject:[@"t3_" stringByAppendingString:item[@"id"]]];
+    }
+    completion(names);
+  });
+}
+
+static void RFArchiveSearch(NSString *kind, NSArray<NSURLQueryItem *> *query, void (^completion)(NSArray<NSDictionary *> *items)) {
+  static dispatch_queue_t searches;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ searches = dispatch_queue_create("RedditFilter.ArchiveSearches", DISPATCH_QUEUE_SERIAL); });
+  NSURLComponents *components = [NSURLComponents componentsWithString:[kRFArchiveURL stringByAppendingFormat:@"%@/search", kind]];
   components.queryItems = query;
   NSURL *url = components.URL;
   if (!url) return completion(nil);

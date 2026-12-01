@@ -146,6 +146,9 @@ PreviewTextCell
 FlairCell
 DeletedSubredditPost
 postsInfoByIds
+# ...and a post its author deleted, made whole on its own page from a live post of its community
+outboundLink
+isArchived
 
 [legacy]
 # Before Reddit 2026.46

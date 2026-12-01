@@ -158,6 +158,89 @@ int main(void) {
     Check(RFArchiveRestoredPage(deletedPage, @{@"t3_del" : @{@"id" : @"del", @"title" : @"[deleted by user]"}}, YES) == nil,
           @"Pin nothing when the archive only has it deleted too");
 
+    // With a live post of its community, the deleted post itself is made whole on its own page instead.
+    NSDictionary *community = @{@"__typename" : @"Subreddit", @"id" : @"t5_x", @"name" : @"x", @"prefixedName" : @"r/x", @"type" : @"PUBLIC",
+                                @"isQuarantined" : @NO, @"tippingStatus" : NSNull.null, @"activeCount" : @0, @"allowedPostTypes" : @[ @"TEXT" ]};
+    NSDictionary *livePost = @{
+      @"__typename" : @"SubredditPost", @"id" : @"t3_liveone", @"title" : @"Live title", @"permalink" : @"/r/x/comments/liveone/live_title/",
+      @"url" : @"https://www.reddit.com/r/x/comments/liveone/live_title/", @"createdAt" : @"2026-12-01T21:50:44.925000+0000",
+      @"commentCount" : @2, @"score" : @41, @"upvoteRatio" : @0.9, @"voteState" : @"UP", @"isSaved" : @YES, @"isHidden" : @NO,
+      @"isOwnPost" : @YES, @"isTextEditable" : @YES, @"isLocked" : @NO, @"isArchived" : @NO, @"isSelfPost" : @NO, @"removedByCategory" : NSNull.null,
+      @"liveCommentsWebsocket" : @"wss://k8s-lb.wss.redditmedia.com/link/liveone?m=secret", @"languageCode" : @"en", @"domain" : @"i.redd.it",
+      @"media" : @{@"__typename" : @"Media", @"still" : @{@"url" : @"https://i.redd.it/liveone.jpeg"}},
+      @"flair" : @{@"__typename" : @"PostFlair", @"text" : @"Live flair"}, @"authorFlair" : @{@"__typename" : @"AuthorFlair", @"text" : @"Live author flair"},
+      @"authorOnlyInfo" : @{@"__typename" : @"PostAuthorOnlyInfo", @"x" : @1},
+      @"linkedComment" : @{@"__typename" : @"Comment", @"id" : @"t1_liveonelinked"},
+      @"postStats" : @{@"__typename" : @"PostStatsPublic", @"shareAllTotal" : @12},
+      @"postStatsPrivate" : @{@"__typename" : @"PostStats", @"viewCountTotals" : @{@"total" : @99}},
+      @"outboundLink" : @{@"__typename" : @"OutboundLink", @"expiresAt" : @"2026-12-02T02:58:53.278273+0000",
+                          @"url" : @"https://www.reddit.com/r/x/comments/liveone/live_title/"},
+      @"content" : @{@"__typename" : @"Content", @"markdown" : @"Live text", @"preview" : @"Live text", @"richtext" : @"{}", @"richtextMedia" : @[],
+                     @"translationInfo" : NSNull.null},
+      @"authorInfo" : @{@"__typename" : @"Redditor", @"accountType" : @"USER", @"id" : @"t2_liveauthor", @"displayName" : @"liveauthor",
+                        @"attributes" : @{@"__typename" : @"RedditorAttributes", @"redditorType" : @"USER", @"verificationStatus" : @"NONE",
+                                          @"redditHandleInfo" : @{@"__typename" : @"RedditorHandleInfo", @"displayName" : @"liveauthor",
+                                                                  @"prefixedUsername" : @"u/liveauthor", @"username" : @"liveauthor"}},
+                        @"isBlocked" : @NO, @"isCakeDayNow" : @YES, @"profileExemptedExperiments" : @[ @"liveauthor_exp" ],
+                        @"profile" : @{@"__typename" : @"Profile", @"isNsfw" : @NO,
+                                       @"styles" : @{@"__typename" : @"ProfileStyles", @"legacyIcon" : @{@"__typename" : @"MediaSource", @"url" : @"https://i.redd.it/liveauthor.png"},
+                                                     @"legacyPrimaryColor" : @"#123456"}},
+                        @"snoovatarIcon" : @{@"__typename" : @"MediaSource", @"url" : @"https://i.redd.it/liveauthor-full.png"}},
+      @"subreddit" : community,
+    };
+    NSData *liveAnswer = JSON(@{@"data" : @{@"postInfoById" : livePost}});
+    Check([RFArchiveLivePostTemplate(liveAnswer, @"t5_x") isEqual:livePost], @"Take a whole live post of the community as the model");
+    Check(RFArchiveLivePostTemplate(liveAnswer, @"t5_other") == nil, @"Not one of another community");
+    NSMutableDictionary *removedLive = [livePost mutableCopy];
+    removedLive[@"removedByCategory"] = @"MODERATOR";
+    Check(RFArchiveLivePostTemplate(JSON(@{@"data" : @{@"postInfoById" : removedLive}}), @"t5_x") == nil, @"Not a removed one");
+    NSMutableDictionary *thinLive = [livePost mutableCopy];
+    thinLive[@"subreddit"] = @{@"__typename" : @"Subreddit", @"id" : @"t5_x", @"name" : @"x"};
+    Check(RFArchiveLivePostTemplate(JSON(@{@"data" : @{@"postInfoById" : thinLive}}), @"t5_x") == nil, @"Not one without its community in full");
+
+    NSData *deletedPost = JSON(@{@"data" : @{@"postInfoById" : @{
+      @"__typename" : @"DeletedSubredditPost", @"id" : @"t3_del", @"title" : @"[deleted by user]", @"commentCount" : @18,
+      @"createdAt" : @"2025-09-23T13:23:31.765000+0000", @"permalink" : @"/r/x/comments/del/deleted_by_user/", @"discussionType" : @"COMMENT",
+      @"editedAt" : NSNull.null, @"suggestedCommentSort" : NSNull.null, @"isSelfPost" : @YES, @"url" : NSNull.null,
+      @"subreddit" : @{@"__typename" : @"Subreddit", @"id" : @"t5_x", @"modPermissions" : NSNull.null, @"name" : @"x"}}}});
+    Check([RFArchiveDeletedPostCommunity(deletedPost) isEqual:(@{@"id" : @"t5_x", @"name" : @"x"})], @"Find the deleted post's community");
+    Check(RFArchiveDeletedPostCommunity(liveAnswer) == nil && RFArchiveDeletedPostCommunity(data) == nil, @"Only for a deleted post");
+    NSData *wholeData = RFArchiveRestoredPostPage(deletedPost, deletedCopy, YES, livePost);
+    NSDictionary *whole = Parse(wholeData)[@"data"][@"postInfoById"];
+    Check([whole[@"__typename"] isEqual:@"SubredditPost"] && [whole[@"id"] isEqual:@"t3_del"] && [whole[@"title"] isEqual:@"Thermostat"] &&
+              [whole[@"permalink"] isEqual:@"/r/x/comments/del/deleted_by_user/"] && [whole[@"commentCount"] isEqual:@18] &&
+              [whole[@"createdAt"] isEqual:@"2025-09-23T13:23:31.765000+0000"] && [whole[@"score"] isEqual:@3],
+          @"Make the deleted post whole, with what Reddit still says and the archive's title");
+    Check([whole[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nMotor & fan\n\nhttps://i.redd.it/x.jpeg"] &&
+              whole[@"content"][@"richtextMedia"] && whole[@"content"][@"translationInfo"],
+          [NSString stringWithFormat:@"Give it the archive's text and link: %@", whole[@"content"][@"markdown"]]);
+    Check([whole[@"authorInfo"][@"id"] isEqual:@"t2_p"] && [whole[@"authorInfo"][@"attributes"][@"redditHandleInfo"][@"username"] isEqual:@"poster"] &&
+              whole[@"authorInfo"][@"snoovatarIcon"] == NSNull.null && [whole[@"authorInfo"][@"isCakeDayNow"] isEqual:@NO],
+          @"By its archived author, shaped like the live post's author");
+    Check([whole[@"isLocked"] isEqual:@YES] && [whole[@"isArchived"] isEqual:@YES] && [whole[@"voteState"] isEqual:@"NONE"] &&
+              [whole[@"isSaved"] isEqual:@NO] && [whole[@"isOwnPost"] isEqual:@NO] && [whole[@"isTextEditable"] isEqual:@NO] &&
+              [whole[@"isSelfPost"] isEqual:@YES] && whole[@"media"] == NSNull.null && whole[@"liveCommentsWebsocket"] == NSNull.null,
+          @"Locked, plain and a text post");
+    Check([whole[@"outboundLink"][@"url"] isEqual:@"https://www.reddit.com/r/x/comments/del/deleted_by_user/"] &&
+              [whole[@"url"] isEqual:whole[@"outboundLink"][@"url"]] && [whole[@"subreddit"] isEqual:community],
+          @"Link to itself, in the live post's community");
+    Check([whole[@"flair"][@"text"] isEqual:@"Recovered"], @"Badge it");
+    NSString *wholeText = [[NSString alloc] initWithData:wholeData encoding:NSUTF8StringEncoding];
+    for (NSString *leak in @[ @"liveone", @"Live title", @"Live text", @"liveauthor", @"Live flair", @"Live author flair", @"secret" ])
+      Check(![wholeText containsString:leak], [NSString stringWithFormat:@"Show nothing of the live post: %@", leak]);
+    // The comments answer holds the post without its link.
+    NSMutableDictionary *pageJSON = [NSJSONSerialization JSONObjectWithData:deletedPage options:NSJSONReadingMutableContainers error:NULL];
+    [pageJSON[@"data"][@"postInfoById"] removeObjectForKey:@"permalink"];
+    Check(RFArchiveRestoredPostPage(JSON(pageJSON), deletedCopy, YES, livePost) == nil, @"Pin nothing in a comments answer without the post's link either");
+    NSArray *lockedTrees = Parse(deletedPage)[@"data"][@"postInfoById"][@"commentForest"][@"trees"];
+    Check(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, livePost) == nil && lockedTrees.count == 1,
+          @"Leave its comments answer as it is, without the pinned comment");
+    Check(Parse(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, nil))[@"data"][@"postInfoById"][@"commentForest"][@"trees"] != nil &&
+              [Parse(RFArchiveRestoredPostPage(deletedPage, deletedCopy, YES, nil))[@"data"][@"postInfoById"][@"commentForest"][@"trees"] count] == 2,
+          @"Pin it as before without a live post");
+    Check(RFArchiveRestoredPostPage(deletedPost, @{@"t3_del" : @{@"id" : @"del", @"title" : @"[deleted by user]"}}, YES, livePost) == nil,
+          @"Leave it deleted when the archive only has it deleted too");
+
     // With an icon, both get the badge with an icon by the name instead.
     RFArchiveSetBadgeIcon(@"data:image/png;base64,AAAA");
     NSArray *iconTrees = Parse(RFArchiveRestored(data, archived))[@"data"][@"postInfoById"][@"commentForest"][@"trees"];

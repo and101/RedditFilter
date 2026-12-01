@@ -24,6 +24,23 @@ NSData *RFArchiveRestored(NSData *data, NSDictionary<NSString *, NSDictionary *>
 // archived copy as a pinned first comment there (its own page can't be filled in).
 NSData *RFArchiveRestoredPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage);
 
+// The same, with a live post of a deleted post's community (from RFArchiveLivePostTemplate): a post its
+// author deleted is then shown whole on its own page (PostInfoById), copied from it, and gets no pinned
+// comment. nil livePost works as RFArchiveRestoredPage.
+NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDictionary *> *archived, BOOL firstPage, NSDictionary *livePost);
+
+// For a post page's answer about a post its author deleted: its community, as {id: "t5_…", name}. nil
+// for any other answer.
+NSDictionary<NSString *, NSString *> *RFArchiveDeletedPostCommunity(NSData *data);
+
+// The post from a PostInfoById answer about a live post of that community (by ID), when it's a whole one
+// that can be copied. nil otherwise.
+NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId);
+
+// The newest posts the archive has from a community (its name), as full names, leaving out those with
+// no author. nil when the archive couldn't be asked. Waits its turn with the other searches.
+void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray<NSString *> *names));
+
 // The icon for the "Recovered" badge on comments, as a URL (a data: URL works). Without one, comments
 // get a plain text badge instead. Set from Tweak.xm, which can draw it.
 void RFArchiveSetBadgeIcon(NSString *url);

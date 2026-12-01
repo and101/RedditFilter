@@ -271,6 +271,119 @@ static BOOL RFIsOK(NSURLResponse *response, NSError *error) {
 // page) before it's shown without the ones that haven't finished.
 static const double kRFExtraStepsDeadline = 5.0;
 
+#pragma mark - A live post to copy a deleted one from
+
+// The app's last post request (PostInfoById): its body and Apollo labels, to ask for another post the
+// same way. Only kept in memory: the app makes one each time a post is opened.
+static NSDictionary *gRFPostInfoRequest;
+
+static void RFRememberPostInfoRequest(NSURLRequest *request) {
+  NSDictionary *variables = RFArchiveRequestVariables(request);
+  if (![variables[@"id"] isKindOfClass:NSString.class]) return;
+  NSMutableDictionary *headers = [NSMutableDictionary dictionary];
+  [request.allHTTPHeaderFields enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSString *value, BOOL *stop) {
+    if ([name.uppercaseString hasPrefix:@"X-APOLLO-"]) headers[name] = value;
+  }];
+  @synchronized(kRFOwnRequest) {
+    gRFPostInfoRequest = @{@"body" : request.HTTPBody, @"headers" : headers};
+  }
+}
+
+// That request for another post, signed in as this request (any of the app's GraphQL requests) is.
+static NSURLRequest *RFPostInfoRequest(NSURLRequest *signedIn, NSString *postId) {
+  NSDictionary *saved;
+  @synchronized(kRFOwnRequest) {
+    saved = gRFPostInfoRequest;
+  }
+  NSMutableDictionary *body = saved ? [[NSJSONSerialization JSONObjectWithData:saved[@"body"] options:NSJSONReadingMutableContainers error:NULL] mutableCopy] : nil;
+  NSMutableDictionary *variables = [body isKindOfClass:NSDictionary.class] && [body[@"variables"] isKindOfClass:NSDictionary.class]
+                                       ? [body[@"variables"] mutableCopy]
+                                       : nil;
+  if (!variables || !signedIn) return nil;
+  variables[@"id"] = postId;
+  body[@"variables"] = variables;
+  NSData *newBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
+  if (!newBody) return nil;
+  NSMutableURLRequest *request = [signedIn mutableCopy];
+  request.HTTPBody = newBody;
+  NSMutableDictionary *headers = [request.allHTTPHeaderFields mutableCopy];
+  for (NSString *name in request.allHTTPHeaderFields)
+    if ([name.uppercaseString hasPrefix:@"X-APOLLO-"]) [headers removeObjectForKey:name];
+  [headers addEntriesFromDictionary:saved[@"headers"]];
+  headers[@"Content-Length"] = [NSString stringWithFormat:@"%lu", (unsigned long)newBody.length];
+  request.allHTTPHeaderFields = headers;
+  return RFOwnRequest(request);
+}
+
+// Asks Reddit for the candidates in turn, from index, until one is a whole live post of the community.
+static void RFArchiveTryLivePost(NSURLSession *session, NSURLRequest *signedIn, NSArray<NSString *> *candidates, NSUInteger index,
+                                 NSString *communityId, void (^finish)(NSDictionary *post)) {
+  NSURLRequest *request = index < candidates.count ? RFPostInfoRequest(signedIn, candidates[index]) : nil;
+  if (!request) return finish(nil);
+  [[session dataTaskWithRequest:request
+              completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                NSDictionary *post = RFIsOK(response, error) ? RFArchiveLivePostTemplate(data, communityId) : nil;
+                if (post) return finish(post);
+                RFArchiveTryLivePost(session, signedIn, candidates, index + 1, communityId, finish);
+              }] resume];
+}
+
+// A live post of the community ({id, name}) to copy a post its author deleted from: one of the
+// archive's newest posts there, as Reddit shows it now. Kept per community; one lookup at a time per
+// community, shared by the answers waiting for it. nil when there's none (or it took too long).
+static void RFArchiveLivePost(NSURLSession *session, NSURLRequest *signedIn, NSDictionary *community, void (^done)(NSDictionary *post)) {
+  static NSCache *found;
+  static NSMutableDictionary<NSString *, NSDate *> *failedAt;
+  static NSMutableDictionary<NSString *, NSMutableArray *> *waiting;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    found = [NSCache new];
+    found.countLimit = 50;
+    failedAt = [NSMutableDictionary dictionary];
+    waiting = [NSMutableDictionary dictionary];
+  });
+  NSString *communityId = community[@"id"], *name = community[@"name"];
+  NSDictionary *cached = [found objectForKey:communityId];
+  if (cached) return done(cached);
+  NSObject *lock = [NSObject new];
+  __block BOOL answered = NO;
+  void (^answerOnce)(NSDictionary *) = ^(NSDictionary *post) {
+    @synchronized(lock) {
+      if (answered) return;
+      answered = YES;
+    }
+    done(post);
+  };
+  BOOL first;
+  @synchronized(waiting) {
+    // Not asked again for a while after there was none.
+    NSDate *failed = failedAt[communityId];
+    if (failed && -failed.timeIntervalSinceNow < 300) return done(nil);
+    first = !waiting[communityId];
+    if (first) waiting[communityId] = [NSMutableArray array];
+    [waiting[communityId] addObject:answerOnce];
+  }
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                   answerOnce(nil);
+                 });
+  if (!first) return;
+  void (^finish)(NSDictionary *) = ^(NSDictionary *post) {
+    NSArray *blocks;
+    @synchronized(waiting) {
+      blocks = waiting[communityId];
+      [waiting removeObjectForKey:communityId];
+      if (post) [found setObject:post forKey:communityId];
+      else failedAt[communityId] = [NSDate date];
+    }
+    for (void (^block)(NSDictionary *) in blocks) block(post);
+  };
+  RFArchiveFetchCommunityPosts(name, ^(NSArray<NSString *> *names) {
+    // Tried in turn, up to three: the newest can already be removed.
+    RFArchiveTryLivePost(session, signedIn, names.count > 3 ? [names subarrayWithRange:NSMakeRange(0, 3)] : names, 0, communityId, finish);
+  });
+}
+
 extern "C" NSString *RFPendingWebSession(void);
 extern "C" void RFClearPendingWebSession(void);
 extern "C" void RFBrowserLoginWithCredentials(NSString *username, NSString *password,
@@ -520,20 +633,42 @@ static BOOL RFIsAPIHost(NSString *host) {
   // (ArchiveRestore.m) before the app sees it. Only waits when there's any, and not for long. The
   // details of posts on a feed too, which the app shows its cards with (so a deleted post put back on
   // a profile isn't dropped again), but not RedditFilter's own, which check what Reddit really says.
-  if (prefs.archiveRestore &&
+  // A post its author deleted is copied from a live post of its community, asked for the way the app
+  // asks for posts.
+  BOOL ownRequest = [NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request] != nil;
+  if (prefs.archiveRestore && [operation isEqualToString:@"PostInfoById"] && !ownRequest) RFRememberPostInfoRequest(request);
+  if (prefs.archiveRestore && !ownRequest &&
       ([operation isEqualToString:@"PostInfoByIdComments"] || [operation isEqualToString:@"PostInfoById"] ||
-       ([operation isEqualToString:@"FeedPostDetailsByIds"] && ![NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request]))) {
+       [operation isEqualToString:@"FeedPostDetailsByIds"])) {
     RFDrawRecoveredBadgeIcon();
     NSDictionary *commentVariables = RFArchiveRequestVariables(request);
     BOOL firstCommentsPage = ![commentVariables[@"after"] isKindOfClass:NSString.class] && ![commentVariables[@"cursor"] isKindOfClass:NSString.class];
+    NSURLSession *session = self;
     void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
     completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
       NSArray *missing = RFIsOK(response, error) ? RFArchiveMissingNames(data) : nil;
       if (!missing.count) return appHandler(data, response, error);
       // Handed back on the queue the app expects it on.
       NSOperationQueue *queue = NSOperationQueue.currentQueue;
-      RFArchiveFetch(missing, ^(NSDictionary *found) {
-        NSData *restored = RFArchiveRestoredPage(data, found, firstCommentsPage);
+      // The archive's copies and, for a post its author deleted, a live post of its community, at the
+      // same time. Both give up on their own after a few seconds.
+      NSDictionary *community = RFArchiveDeletedPostCommunity(data);
+      dispatch_group_t group = dispatch_group_create();
+      __block NSDictionary *found = nil, *livePost = nil;
+      dispatch_group_enter(group);
+      RFArchiveFetch(missing, ^(NSDictionary *archived) {
+        found = archived;
+        dispatch_group_leave(group);
+      });
+      if (community) {
+        dispatch_group_enter(group);
+        RFArchiveLivePost(session, request, community, ^(NSDictionary *post) {
+          livePost = post;
+          dispatch_group_leave(group);
+        });
+      }
+      dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSData *restored = RFArchiveRestoredPostPage(data, found, firstCommentsPage, livePost);
         // What came back hasn't been through the filters (keywords, hidden scores and the rest).
         if (restored) restored = RFFilteredResponseData(restored, operation, prefs) ?: restored;
         void (^hand)(void) = ^{
