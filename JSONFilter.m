@@ -580,11 +580,19 @@ static BOOL RFFilterPostExtras(NSMutableDictionary *root, const RFContext *ctx) 
       if (type.length) [[RFSchemaDebug shared] recordPostPartType:type known:[known containsObject:type]];
     }
   }
-  if (ctx->prefs.recommended && edges) {
+  if ((ctx->prefs.recommended || ctx->prefs.promoted) && edges) {
     NSArray *filtered = [edges filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id edge, NSDictionary *bindings) {
-      if (![RFString(RFValueAtPath(edge, @"node.__typename")) isEqualToString:@"RelatedAnswersFeedUnit"]) return YES;
-      RFCount(RFStatRecommended, edge);
-      return NO;
+      NSString *type = RFString(RFValueAtPath(edge, @"node.__typename"));
+      if (ctx->prefs.recommended && [type isEqualToString:@"RelatedAnswersFeedUnit"]) {
+        RFCount(RFStatRecommended, edge);
+        return NO;
+      }
+      // Since 2026.48 the post page can ask for conversation ads (and a placeholder for one) here too.
+      if (ctx->prefs.promoted && ([type isEqualToString:@"ConversationAdFeedUnit"] || [type isEqualToString:@"ConversationAdPlaceholderFeedUnit"])) {
+        RFCount(RFStatCommentAds, edge);
+        return NO;
+      }
+      return YES;
     }]];
     if (filtered.count != edges.count) {
       components[@"edges"] = filtered;
@@ -1017,7 +1025,7 @@ static NSDictionary *RFDefaultPostDetailsRequest(void) {
     @"body" : @{
       @"extensions" : @{
         @"persistedQuery" :
-            @{@"sha256Hash" : @"9a850d8edd30f4753731249f1feb895afdc9c45963f84e4a953a297778e2b63c", @"version" : @1}
+            @{@"sha256Hash" : @"a897adf7a4f3fe354e7d9800b7f07e7d1fb9c5cd3ad5a0c854bbed361c6ec1d4", @"version" : @1}
       },
       @"operationName" : @"FeedPostDetailsByIds",
       @"variables" : variables,

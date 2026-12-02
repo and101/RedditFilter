@@ -198,6 +198,17 @@ int main(void) {
       Check(edges.count == 1 && [edges[0][@"node"][@"__typename"] isEqual:@"PostContent"], @"Remove related answers and preserve post content");
       Check([Filter(extras, op, off) isEqual:extras], @"Disabled recommendations preserve related answers");
     }
+    NSDictionary *pageAds = Post(@{@"detailComponents": @{@"components": @{@"edges": @[
+      @{@"node": @{@"__typename": @"ConversationAdFeedUnit", @"id": @"a"}},
+      @{@"node": @{@"__typename": @"ConversationAdPlaceholderFeedUnit", @"id": @"p"}},
+      @{@"node": @{@"__typename": @"PostContent"}}
+    ]}}});
+    RFPrefs promotedOnly = {.promoted = YES};
+    for (NSString *op in @[@"PostInfoById", @"PostDetailComponents"]) {
+      NSArray *pageEdges = Filter(pageAds, op, promotedOnly)[@"data"][@"postInfoById"][@"detailComponents"][@"components"][@"edges"];
+      Check(pageEdges.count == 1 && [pageEdges[0][@"node"][@"__typename"] isEqual:@"PostContent"], @"Remove conversation ads from a post page's parts");
+    }
+    Check([Filter(pageAds, @"PostInfoById", recommended) isEqual:pageAds], @"Leave conversation ads to the ads switch");
     NSDictionary *highlights = @{@"data": @{@"subredditInfoByName": @{@"highlightedPosts": @[
       @{@"post": @{@"isNsfw": @YES}}, @{@"post": @{@"isNsfw": @NO}}, NSNull.null
     ]}}};

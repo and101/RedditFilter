@@ -52,8 +52,8 @@ static NSString *const kRFCommunityClass = @"Subreddit_Internal.SubredditScreenV
 static NSString *const kRFProfileClass = @"Profiles.ProfileCoreStackViewController";
 static NSString *const kRFPreviewClass = @"PreviewModeViewController.PreviewModeViewControllerImpl";
 static NSString *const kRFPostClass = @"PDP_Impl.PDPViewController";
-static NSString *const kRFSearchClass = @"Search_Core_Impl.SearchResultsViewController"; // a search's results
-static NSString *const kRFTypeaheadClass = @"Search_Core_Impl.TypeaheadViewController";   // typing a search
+static NSString *const kRFSearchClass = @"Search_Core_Internal.SearchResultsViewController"; // a search's results
+static NSString *const kRFTypeaheadClass = @"Search_Core_Internal.TypeaheadViewController"; // typing a search
 static NSString *const kRFCustomFeedClass = @"MultiFeed.MultiPageViewController";         // a custom feed
 // Reddit's own feed screens: Popular and Latest (from the side menu), News and Games. All one class, titled
 // in the app's language, so which feed one shows is noted from its first page's request.

@@ -33,7 +33,7 @@ isScoreHidden
 isInitiallyCollapsed
 recommendationContext
 # Saved full-post request (JSONFilter.m)
-9a850d8edd30f4753731249f1feb895afdc9c45963f84e4a953a297778e2b63c
+a897adf7a4f3fe354e7d9800b7f07e7d1fb9c5cd3ad5a0c854bbed361c6ec1d4
 # Comment thread lines (ColoredComments.x)
 _TtC21PDP_CommentSheet_Impl15VerticalDivider
 _TtC63Components_CommentTreeItem_CommentTreeItemPresentation_Internal30CommentTreeItemVerticalDivider
@@ -49,8 +49,8 @@ _TtC18Subreddit_Internal29SubredditScreenViewController
 _TtC8Profiles30ProfileCoreStackViewController
 _TtC25PreviewModeViewController29PreviewModeViewControllerImpl
 _TtC8PDP_Impl17PDPViewController
-_TtC16Search_Core_Impl27SearchResultsViewController
-_TtC16Search_Core_Impl23TypeaheadViewController
+_TtC20Search_Core_Internal27SearchResultsViewController
+_TtC20Search_Core_Internal23TypeaheadViewController
 SearchDynamic
 subreddit_names
 _TtC9MultiFeed23MultiPageViewController
@@ -152,10 +152,10 @@ FlairCell
 DeletedSubredditPost
 postsInfoByIds
 # ...and deleted comments on profiles: the comments lookup RedditFilter asks with (it has to be the app's own
-# persisted query, so its hash), and what it answers in
+# persisted query, so its hash), and its query (the answer's field name is too short to find as text)
 LiveCommentsByIds
-ac73b4e003cdc6735a507f74e10f34e5065e26b1a0c20e4b113acd05e491141b
-commentsByIds
+293c23bcb819d5563b2108135176cd70dfd89132e606073c242d9290babcdaba
+LiveCommentsByIdsQuery
 # ...and a post its author deleted, made whole on its own page from a live post of its community
 outboundLink
 isArchived

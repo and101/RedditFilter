@@ -1,4 +1,4 @@
-# Reddit 2026.46.0 (676861). Regenerate with: tests/check-ipa.sh <ipa> --update
+# Reddit 2026.48.0 (681739). Regenerate with: tests/check-ipa.sh <ipa> --update
 [hosts]
 accounts.reddit.com
 ads-api.reddit.com
@@ -29,7 +29,6 @@ www.reddit.com
 dataTaskWithHTTPMethod:URLString:parameters:headers:uploadProgress:downloadProgress:success:failure:
 dataTaskWithRequest:
 dataTaskWithRequest:completionHandler:
-dataTaskWithRequest:priority:completionHandler:
 dataTaskWithRequest:uploadProgress:downloadProgress:completionHandler:
 dataTaskWithURL:
 dataTaskWithURL:completionHandler:
@@ -38,7 +37,6 @@ downloadTaskWithRequest:completionHandler:
 downloadTaskWithRequest:progress:destination:completionHandler:
 downloadTaskWithResumeData:
 downloadTaskWithResumeData:progress:destination:completionHandler:
-downloadTaskWithURL:
 uploadTaskWithRequest:fromData:
 uploadTaskWithRequest:fromData:progress:completionHandler:
 uploadTaskWithRequest:fromFile:
@@ -52,16 +50,18 @@ NSURLSession.data(from:delegate:)
 NSURLSession.dataTaskPublisher(for:)
 [network-experiments]
 ios_af_sdk_alt_host
+ios_auth_network_error_expected_failure_ks
+ios_avplayer_network_priority
+ios_comment_graphql_field_pruning
 ios_comment_service_type_safe_graphql
-ios_econ_type_safe_graphql
 ios_ek_http3_event_submission
 ios_fbp_performance_gql_m1
-ios_feedkit_typed_graphql_responses
 ios_gate_pdp_graphql_debug_logging
 ios_gql_normalized_cache_record_threshold_ratio
 ios_gql_preconnect_cloudflare_warming
 ios_gql_preconnect_session_outcome_count
 ios_gql_preconnect_session_reuse
+ios_gql_unpersisted_operation_reporting
 ios_graphql_incremental_delivery_ks
 ios_graphql_uri_v2
 ios_inbox_typed_graphql_mapping
@@ -69,18 +69,21 @@ ios_mod_communities_type_safe_graphql
 ios_mod_queue_comment_type_safe_graphql
 ios_mod_removal_reason_type_safe_graphql
 ios_network_error_async_observation
+ios_onboarding_hosted_top_inset_ks
 ios_pdp_comments_ads_type_safe_graphql
 ios_post_draft_typed_graphql
-ios_prewarm_video_cloudflare
 ios_profiles_typed_graphql_models_ks
 ios_reddit_service_multipath_handover
 ios_reddit_url_session_adaptive_request_queue
 ios_reddit_url_session_api_gateway_migration
+ios_reddit_url_session_penalty_box_expiration
 ios_reporting_typed_graphql_responses
 ios_search_graphql_resolver_v2_serp
 ios_search_graphql_resolver_v2_typeahead
 ios_search_typed_graphql_responses
+ios_snoo_video_keep_host_visibility_entry_ks
 ios_submitted_post_typed_graphql_responses
+ios_subreddit_partial_graphql_response_ks
 ios_subreddit_rules_typed_graphql_responses
 ios_subreddit_service_typed_graphql_responses
 ios_trace_seq_network_sample_rate
@@ -96,6 +99,7 @@ gql_fed_cf
 gql_fetch_failure
 gql_normalized_cache_access_seconds
 gql_parse_error
+gql_persisted_query_not_found_total
 gql_request_cancellation_seconds
 gql_request_latency_seconds
 gql_response_size_bytes
@@ -126,6 +130,7 @@ AdSupplementaryTextCell
 AdURL
 AdUserTargeting
 ConversationAdFeedUnit
+ConversationAdPlaceholderFeedUnit
 SKAdNetworkData
 SKAdNetworkSignature
 SearchAdPost
@@ -159,6 +164,8 @@ promotedCommunityPost
 searchAdPostBehaviors
 skAdNetworkData
 [ad-locations]
+adaptivePDPPostFragment on PostInfo: <PostInfo> > detailComponents > components > edges > node > <ConversationAdFeedUnit>
+adaptivePDPPostFragment on PostInfo: <PostInfo> > detailComponents > components > edges > node > <ConversationAdPlaceholderFeedUnit>
 cellGroupFragment on CellGroup: adPayload
 cellGroupInnerFragment on CellGroup: adPayload
 cellInfoFragment on CellInfo: ...adBrandLiftStudyCellFragment
@@ -340,6 +347,10 @@ FeedElement postPerspectivesComponentFragment: <CommentPreviewFeedUnit> > ...com
 FeedElement postPerspectivesComponentFragment: <CompactPostPreviewComponent>
 FeedElement postPerspectivesComponentFragment: <CompactPostPreviewComponent> > post
 FeedElement postPerspectivesComponentFragment: <CompactPostPreviewComponent> > post > ...ppuCompactPostFragment
+FeedElementConnection dailyGamesFeedElementsFragment: edges
+FeedElementConnection dailyGamesFeedElementsFragment: edges > node
+FeedElementConnection dailyGamesFeedElementsFragment: edges > node > <DevvitDailyCollectionFeedElement>
+FeedElementConnection dailyGamesFeedElementsFragment: edges > node > <DevvitDailyCollectionFeedElement> > ...devvitDailyCollectionFeedElementFragment @include(if:$includeDailyHabit)
 FeedElementConnection feedElementConnectionFragment: edges
 FeedElementConnection feedElementConnectionFragment: edges > node
 FeedElementConnection feedElementConnectionFragment: edges > node > ...postFragment
@@ -364,6 +375,7 @@ FeedElementConnection feedPageFragment: prefetchContext
 FeedElementConnection feedPageFragment: prefetchContext > prefetchDistance
 FeedElementConnection feedPageFragment: rankingDebugMetadata > ...rankingDebugMetadataFragment @include(if:$includeRankingMetadata)
 FeedElementConnection feedPageFragment: rankingDebugMetadata @include(if:$includeRankingMetadata)
+FeedElementConnection gamesFeedElementsFragment: ...dailyGamesFeedElementsFragment
 FeedElementConnection gamesFeedElementsFragment: ...feedElementsFragment
 FeedElementConnection gamesFeedElementsFragment: edges
 FeedElementConnection gamesFeedElementsFragment: edges > node
@@ -371,8 +383,6 @@ FeedElementConnection gamesFeedElementsFragment: edges > node > <CellGroup>
 FeedElementConnection gamesFeedElementsFragment: edges > node > <CellGroup> > cells
 FeedElementConnection gamesFeedElementsFragment: edges > node > <CellGroup> > cells > <CustomPostCell>
 FeedElementConnection gamesFeedElementsFragment: edges > node > <CellGroup> > cells > <CustomPostCell> > ...recentGamePostFragment @include(if:$includeRecentGames)
-FeedElementConnection gamesFeedElementsFragment: edges > node > <DevvitDailyCollectionFeedElement>
-FeedElementConnection gamesFeedElementsFragment: edges > node > <DevvitDailyCollectionFeedElement> > ...devvitDailyCollectionFeedElementFragment @include(if:$includeDailyHabit)
 FeedElementConnection gamesFeedElementsFragment: edges > node > <DevvitRecentlyPlayedFeedElement>
 FeedElementConnection gamesFeedElementsFragment: edges > node > <DevvitRecentlyPlayedFeedElement> > ...devvitRecentlyPlayedFeedElementFragment @include(if:$includeRecentGames)
 FeedElementConnection optimizedFeedElementConnectionFragment: edges
@@ -413,6 +423,8 @@ PostPreviewComponent postPreviewComponentFragment: post > isVisited
 PostPreviewComponent postPreviewComponentFragment: post > title
 PostPreviewComponent postPreviewComponentFragment: rankingDebugMetadata > ...rankingDebugMetadataFragment @include(if:$includeRankingMetadata)
 PostPreviewComponent postPreviewComponentFragment: rankingDebugMetadata @include(if:$includeRankingMetadata)
+PostPreviewComponent postPreviewComponentFragment: recommendationContext
+PostPreviewComponent postPreviewComponentFragment: recommendationContext > ...recommendationContextFragment
 SearchAdPost searchAdPostFragment: id
 SearchAdPost searchAdPostFragment: post
 SearchAdPost searchAdPostFragment: post > ...searchAdPostAdPostFragment
