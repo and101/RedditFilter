@@ -419,6 +419,19 @@ static BOOL RFArchiveSawRemoved(NSDictionary *post) {
   return [meta[@"was_deleted_later"] isEqual:@YES] || [RFString(meta[@"removal_type"]) length] > 0;
 }
 
+// The items of a list in a GraphQL answer that came with an error: a field Reddit couldn't fill
+// comes as null, so a missing author on one of them doesn't mean it was deleted.
+static NSIndexSet *RFArchiveErroredItems(id json, NSString *list) {
+  NSMutableIndexSet *errored = [NSMutableIndexSet indexSet];
+  id errors = [json isKindOfClass:NSDictionary.class] ? json[@"errors"] : nil;
+  for (id error in [errors isKindOfClass:NSArray.class] ? errors : @[]) {
+    id path = [error isKindOfClass:NSDictionary.class] ? error[@"path"] : nil;
+    if (![path isKindOfClass:NSArray.class] || [path count] < 2 || ![path[0] isEqual:list]) continue;
+    if ([path[1] isKindOfClass:NSNumber.class] && [path[1] integerValue] >= 0) [errored addIndex:[path[1] unsignedIntegerValue]];
+  }
+  return errored;
+}
+
 NSSet<NSString *> *RFArchiveGonePosts(NSData *details, NSArray<NSString *> *candidates, NSArray<NSDictionary *> *archived) {
   id json = details.length ? [NSJSONSerialization JSONObjectWithData:details options:0 error:NULL] : nil;
   id posts = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
@@ -426,14 +439,17 @@ NSSet<NSString *> *RFArchiveGonePosts(NSData *details, NSArray<NSString *> *cand
   if (![posts isKindOfClass:NSArray.class]) return [NSSet set]; // no answer: nothing is known to be gone
   NSSet *wanted = [NSSet setWithArray:candidates];
   NSMutableSet *gone = [NSMutableSet set], *answered = [NSMutableSet set];
-  for (id post in [posts isKindOfClass:NSArray.class] ? posts : @[]) {
+  NSIndexSet *errored = RFArchiveErroredItems(json, @"postsInfoByIds");
+  for (NSUInteger i = 0; i < [posts count]; i++) {
+    id post = posts[i];
     NSString *name = [post isKindOfClass:NSDictionary.class] ? RFString(post[@"id"]) : nil;
     if (![wanted containsObject:name]) continue;
     [answered addObject:name];
     // Removed, or deleted: on its author's own profile, a post without an author is one they deleted.
     // Anything else was left out for another reason (a filter, or its author hiding it). So is a post
     // missing from the answer, which can be one Reddit won't show here, such as an NSFW one.
-    if ([post[@"removedByCategory"] isKindOfClass:NSString.class] || ![post[@"authorInfo"] isKindOfClass:NSDictionary.class])
+    if ([post[@"removedByCategory"] isKindOfClass:NSString.class] ||
+        (![post[@"authorInfo"] isKindOfClass:NSDictionary.class] && ![errored containsIndex:i]))
       [gone addObject:name];
   }
   // Reddit leaves some removed posts out of its answer altogether: those count when the archive saw
@@ -539,7 +555,9 @@ NSDictionary *RFArchiveCommentsPageSpan(NSData *data) {
     if (time > newest) newest = time;
   }
   NSDictionary *pageInfo = [connection[@"pageInfo"] isKindOfClass:NSDictionary.class] ? connection[@"pageInfo"] : nil;
-  BOOL more = [pageInfo[@"hasNextPage"] isEqual:@YES];
+  // Without it where the page ends isn't known, so nothing could be put in the right place.
+  if (![pageInfo[@"hasNextPage"] isKindOfClass:NSNumber.class]) return nil;
+  BOOL more = [pageInfo[@"hasNextPage"] boolValue];
   // Comments without times can't be placed; an empty page can only be the end.
   if (comments.count ? oldest == 0 : more) return nil;
   NSMutableDictionary *span = [@{@"comments" : comments, @"oldest" : @(oldest), @"newest" : @(newest), @"hasNextPage" : @(more)} mutableCopy];
@@ -598,14 +616,16 @@ NSSet<NSString *> *RFArchiveGoneComments(NSData *answer, NSArray<NSString *> *ca
   if (![comments isKindOfClass:NSArray.class]) return [NSSet set];
   NSSet *wanted = [NSSet setWithArray:candidates];
   NSMutableSet *gone = [NSMutableSet set], *answered = [NSMutableSet set];
-  for (id comment in comments) {
+  NSIndexSet *errored = RFArchiveErroredItems(json, @"commentsByIds");
+  for (NSUInteger i = 0; i < [comments count]; i++) {
+    id comment = comments[i];
     NSString *name = [comment isKindOfClass:NSDictionary.class] ? RFString(comment[@"id"]) : nil;
     if (![wanted containsObject:name]) continue;
     [answered addObject:name];
     // Anything else on the page's span was left out for another reason (such as a community Reddit
     // doesn't show here), so it isn't brought back.
     if ([comment[@"removedByCategory"] isKindOfClass:NSString.class] || [comment[@"isRemoved"] isEqual:@YES] ||
-        comment[@"authorInfo"] == NSNull.null)
+        (comment[@"authorInfo"] == NSNull.null && ![errored containsIndex:i]))
       [gone addObject:name];
   }
   for (NSDictionary *comment in archived) {

@@ -786,7 +786,8 @@ static BOOL RFIsAPIHost(NSString *host) {
   if (profileTab && (prefs.archiveProfiles || archiveBefore > 0)) {
     RFDrawArchiveCommunityIcon();
     BOOL posts = [operation isEqualToString:@"ProfileFeedSdui"];
-    NSString *username = profileVariables[posts ? @"username" : @"name"];
+    id usernameValue = profileVariables[posts ? @"username" : @"name"];
+    NSString *username = [usernameValue isKindOfClass:NSString.class] ? usernameValue : nil;
     NSString *account = RFFeedAccount(request);
     BOOL archiveOn = prefs.archiveProfiles, hideNSFW = prefs.nsfw;
     RFPrefs pagePrefs = prefs;
@@ -875,8 +876,10 @@ static BOOL RFIsAPIHost(NSString *host) {
                        deliver(nil);
                      });
       double oldest = [span[@"hasNextPage"] boolValue] ? [span[@"oldest"] doubleValue] : 0;
-      // The first page goes up to now, so posts newer than its newest that are gone count too.
-      double newest = profileAfter ? (RFArchivePageBoundary(@"posts", username, account, profileAfter) ?: [span[@"newest"] doubleValue]) : 0;
+      // The first page goes up to now, so posts newer than its newest that are gone count too. Posts from
+      // the moment the last page ended at went on that page, so not on this one too.
+      double boundary = profileAfter ? RFArchivePageBoundary(@"posts", username, account, profileAfter) : 0;
+      double newest = profileAfter ? (boundary > 0 ? nextafter(boundary, 0) : [span[@"newest"] doubleValue]) : 0;
       RFArchiveNotePageBoundary(@"posts", username, account, RFArchiveNextCursor(data), [span[@"oldest"] doubleValue]);
       RFArchiveFetchUserPage(@"posts", username, oldest > 0 ? oldest - 1 : 0, newest > 0 ? newest + 1 : 0, 100, ^(NSArray *archived) {
         if (shown()) return; // too late: not worth asking Reddit
@@ -927,7 +930,8 @@ static BOOL RFIsAPIHost(NSString *host) {
                        deliver(nil);
                      });
       double oldest = [span[@"hasNextPage"] boolValue] ? [span[@"oldest"] doubleValue] : 0;
-      double newest = profileAfter ? (RFArchivePageBoundary(@"comments", username, account, profileAfter) ?: [span[@"newest"] doubleValue]) : 0;
+      double boundary = profileAfter ? RFArchivePageBoundary(@"comments", username, account, profileAfter) : 0;
+      double newest = profileAfter ? (boundary > 0 ? nextafter(boundary, 0) : [span[@"newest"] doubleValue]) : 0;
       // A later page that's empty and has no known start isn't worth a search of everything.
       if (profileAfter && newest == 0) return deliver(nil);
       RFArchiveNotePageBoundary(@"comments", username, account, span[@"endCursor"], [span[@"oldest"] doubleValue]);

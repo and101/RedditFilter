@@ -359,6 +359,7 @@ int main(void) {
     NSMutableDictionary *live = [RedditComment(@"t1_live", Content(@"Live one"), nil, NO, writer) mutableCopy];
     [live addEntriesFromDictionary:@{@"createdAt" : @"2026-12-01T18:15:48.217000+0000", @"score" : @7, @"voteState" : @"UP", @"isSaved" : @YES,
                                      @"isOwnComment" : @YES, @"permalink" : @"/r/x/comments/p/t/live/", @"isGildable" : @YES,
+                                     @"isLocked" : @YES, @"isTranslatable" : @YES, @"isArchived" : @YES,
                                      @"annotations" : @{@"__typename" : @"CommentAnnotations", @"references" : @[], @"richtext" : @"{}"}}];
     NSDictionary *deletedNode = @{@"__typename" : @"DeletedComment", @"id" : @"t1_gone", @"initiallyCollapsedReason" : @"DELETED",
                                   @"isAdminTakedown" : @NO, @"isInitiallyCollapsed" : @YES, @"isRemoved" : @NO, @"moderationInfo" : NSNull.null,
@@ -383,6 +384,8 @@ int main(void) {
               [madeWhole[@"isGildable"] isEqual:@NO] && [madeWhole[@"isInitiallyCollapsed"] isEqual:@NO] && madeWhole[@"removedByCategory"] == NSNull.null &&
               ![madeWhole[@"annotations"][@"richtext"] isEqual:@"{}"],
           @"Take nothing of the live comment it's made from that belongs to that comment");
+    Check([madeWhole[@"isLocked"] isEqual:@NO] && [madeWhole[@"isTranslatable"] isEqual:@NO] && [madeWhole[@"isArchived"] isEqual:@YES],
+          [NSString stringWithFormat:@"Take its lock from the archive and the post's archived state from the live comment: %@", madeWhole]);
     Check(madeWhole[@"authorCommunityBadge"] != nil && (madeWhole[@"authorCommunityBadge"] != NSNull.null || [madeWhole[@"authorFlair"][@"text"] isEqual:@"Recovered"]),
           @"Mark it recovered");
     Check([threadTrees[0][@"node"] isEqual:live] && [threadTrees[1][@"depth"] isEqual:@1] && [threadTrees[1][@"parentId"] isEqual:@"t1_live"],

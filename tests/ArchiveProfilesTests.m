@@ -214,6 +214,9 @@ int main(void) {
               RFArchiveCommentsPageSpan(JSON(commentsPageAnswer(@[], @{@"hasNextPage" : @YES}))) == nil &&
               RFArchiveCommentsPageSpan(nil) == nil,
           @"See no span for a profile Reddit can't show, or an empty page with more after it");
+    Check(RFArchiveCommentsPageSpan(JSON(commentsPageAnswer(@[ commentNode(@"t1_new", @"2023-11-20T00:00:00.000000+0000") ], (id)NSNull.null))) == nil &&
+              RFArchiveCommentsPageSpan(JSON(commentsPageAnswer(@[ commentNode(@"t1_new", @"2023-11-20T00:00:00.000000+0000") ], @{}))) == nil,
+          @"See no span when it isn't known whether more comes after the page");
     NSArray *archivedComments = @[
       @{@"id" : @"newer", @"body" : @"Newer than the page", @"created_utc" : @1700500000, @"link_id" : @"t3_p1", @"author" : @"someone"},
       @{@"id" : @"new", @"body" : @"On the page", @"created_utc" : @1700438400, @"link_id" : @"t3_p1"},
@@ -265,6 +268,17 @@ int main(void) {
               RFArchiveGoneComments(JSON(@{@"errors" : @[ @{@"message" : @"persisted query not found"} ], @"data" : NSNull.null}),
                                     commentCandidates, archivedComments).count == 0,
           @"Count nothing as gone without an answer, or when Reddit no longer knows the request");
+    NSData *partialAnswer = JSON(@{@"data" : @{@"commentsByIds" : @[
+                                     @{@"id" : @"t1_live", @"removedByCategory" : NSNull.null, @"isRemoved" : @NO, @"authorInfo" : NSNull.null},
+                                     @{@"id" : @"t1_deleted", @"removedByCategory" : @"DELETED", @"authorInfo" : NSNull.null} ]},
+                                   @"errors" : @[ @{@"message" : @"failed", @"path" : @[ @"commentsByIds", @0, @"authorInfo" ]},
+                                                  @{@"message" : @"failed", @"path" : @[ @"commentsByIds", @1, @"authorInfo" ]} ]});
+    Check([RFArchiveGoneComments(partialAnswer, commentCandidates, archivedComments) isEqual:([NSSet setWithArray:@[ @"t1_deleted", @"t1_between" ]])],
+          @"Don't count a comment as gone when its author couldn't be fetched");
+    // The last page owns the moment it ended at: a later page starts just before it.
+    Check([RFArchiveMissingProfileComments(archivedComments, [NSSet set], 0, nextafter(1700000000, 0)) isEqual:(@[ @"t1_older" ])] &&
+              [RFArchiveMissingProfileComments(archivedComments, [NSSet set], 1700000000, 1700438400) containsObject:@"t1_between"],
+          @"Put a comment from the moment two pages meet on only one of them");
 
     NSData *recoveredComments = RFArchiveUserCommentsAnswer(@[ archivedComments[0], archivedComments[2] ], @{@"t3_p2" : @"A post"}, nil);
     NSData *commentsWithRecovered = RFArchiveCommentsWithRecovered(commentsPage, recoveredComments);

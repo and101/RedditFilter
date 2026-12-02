@@ -653,7 +653,7 @@ static NSString *RFFooterText(id settings, NSInteger section) {
       return @"\"Show removed\" sends Arctic Shift the IDs of removed or deleted posts and comments you open, and "
              @"the community of a deleted post. It shows the text if the archive saved it.\n\n\"Profiles too\" shows archived posts and comments on "
              @"hidden profiles and restores deleted ones on other profiles. It sends Arctic Shift the usernames of "
-             @"the profiles you open.";
+             @"the profiles you open, and the IDs of the posts their comments are on.";
     case RFSectionHome: return @"Reddit opens Home on the tab you last used. This opens it on Following every time.";
     case RFSectionPrivacy:
       return @"Reddit's share links (…/s/…) are tied to your account, so Reddit can link everyone who opens one back "
