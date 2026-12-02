@@ -453,6 +453,7 @@ typedef NS_ENUM(NSInteger, RFSection) {
   RFSectionAppearance, RFSectionRootFilters, RFSectionDisplay, RFSectionMore, RFSectionFeed,
   RFSectionExperimental, RFSectionRestoreOptions, RFSectionPrivacy, RFSectionHome, RFSectionPostSwipe,
   RFSectionSwipeHaptics, RFSectionFilterChecks, RFSectionAppChecks, RFSectionResetChecks, RFSectionArchive,
+  RFSectionExperimentalPages,
 };
 
 // The IPA includes the Safari extension unless it was built without it.
@@ -469,6 +470,7 @@ static BOOL RFHasSafariExtension(void) {
 typedef NS_ENUM(NSInteger, RFPage) {
   RFPageRoot, RFPagePosts, RFPageAppearance, RFPageCollapse, RFPageRedgifs,
   RFPageBackup, RFPageDiagnostics, RFPageAbout, RFPageExperimental, RFPagePrivacy,
+  RFPageFeedPosition, RFPageArchive, // under Experimental features
 };
 static char kRFPageKey, kRFSnapshotKey;
 static RFPage RFCurrentPage(id settings) {
@@ -476,7 +478,7 @@ static RFPage RFCurrentPage(id settings) {
 }
 static NSString *RFPageTitle(RFPage page) {
   return @[@"RedditFilter", @"Posts and ads", @"Appearance", @"Swipe gestures", @"RedGIFs",
-           @"Backup", @"Diagnostics", @"About", @"Experimental features", @"Privacy"][page];
+           @"Backup", @"Diagnostics", @"About", @"Experimental features", @"Privacy", @"Feed position", @"Archive"][page];
 }
 static NSArray *RFDebugSnapshot(id settings) {
   return objc_getAssociatedObject(settings, &kRFSnapshotKey) ?: @[];
@@ -501,8 +503,10 @@ static BOOL RFShowsHomeSection(void) {
 static NSArray<NSNumber *> *RFSections(id settings) {
   switch (RFCurrentPage(settings)) {
     case RFPagePosts: return RFShowsHomeSection() ? @[@(RFSectionFilters), @(RFSectionHome)] : @[@(RFSectionFilters)];
-    case RFPageExperimental: return @[@(RFSectionFeed), @(RFSectionRestoreOptions)];
-    case RFPageAppearance: return @[@(RFSectionAppearance), @(RFSectionArchive)];
+    case RFPageExperimental: return @[@(RFSectionExperimentalPages)];
+    case RFPageFeedPosition: return @[@(RFSectionFeed), @(RFSectionRestoreOptions)];
+    case RFPageArchive: return @[@(RFSectionArchive)];
+    case RFPageAppearance: return @[@(RFSectionAppearance)];
     case RFPageCollapse:
       return @[@(RFSectionSwipe), @(RFSectionCollapse), @(RFSectionPostSwipe), @(RFSectionSwipeHaptics)];
     case RFPageRedgifs: return @[@(RFSectionRedgifs)];
@@ -537,6 +541,9 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
   }
 }
 static RFPage RFDestination(id settings, NSIndexPath *path) {
+  // Experimental features is a short list of its own pages.
+  if (RFCurrentPage(settings) == RFPageExperimental)
+    return path.row == 0 ? RFPageFeedPosition : path.row == 1 ? RFPageArchive : RFPageRoot;
   if (RFCurrentPage(settings) != RFPageRoot) return RFPageRoot;
   RFSection section = [RFSections(settings)[path.section] integerValue];
   if (section == RFSectionRootFilters && path.row == 0) return RFPagePosts;
@@ -622,6 +629,7 @@ static NSString *RFFooterText(id settings, NSInteger section) {
     case RFSectionRestoreOptions:
       return @"\"Restore for\" sets how long your place is kept after you leave Reddit.";
     case RFSectionExperimental: return nil;
+    case RFSectionExperimentalPages: return @"These are new, so they're off by default. They can stop working when Reddit changes.";
     case RFSectionSwipe:
       return @"Turn on \"Swipe left\" and \"Swipe right\" to collapse either way. Swiping a collapsed comment or the "
              @"post itself still changes post or goes back. With \"Swipe to collapse\" off, a tap collapses comments "
@@ -1178,6 +1186,7 @@ static void RFKeepTableInSheet(UITableView *table) {
   RFSection kind = RFSectionAt(self, section);
   if (kind == RFSectionRestoreOptions || kind == RFSectionAppearance) return RFTags(kind).count + 1;
   if (kind == RFSectionExperimental) return 1;
+  if (kind == RFSectionExperimentalPages) return 2;
   if (RFTags(kind).count) return RFTags(kind).count;
   switch (kind) {
     case RFSectionStats: return 1;
@@ -1230,11 +1239,25 @@ static void RFKeepTableInSheet(UITableView *table) {
         break;
       case RFPageExperimental: {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-        BOOL keep = [defaults boolForKey:kRedditFilterKeepFeedPosition];
-        subtitle = !keep ? @"Off"
+        BOOL keep = [defaults boolForKey:kRedditFilterKeepFeedPosition], archive = [defaults boolForKey:kRedditFilterArchiveRestore];
+        subtitle = keep && archive ? @"Feed position and archive" : keep ? @"Feed position" : archive ? @"Archive" : @"Off";
+        icon = @"rpl3/lab,rpl3/beaker,rpl3/science"; symbol = @"flask";
+        break;
+      }
+      case RFPageFeedPosition: {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        subtitle = ![defaults boolForKey:kRedditFilterKeepFeedPosition]         ? @"Off"
                    : [defaults boolForKey:kRedditFilterRestoreScreens] ? @"Feed position and screens"
                                                                        : @"Feed position";
-        icon = @"rpl3/lab,rpl3/beaker,rpl3/science"; symbol = @"flask";
+        icon = @"rpl3/history,rpl3/clock"; symbol = @"clock.arrow.circlepath";
+        break;
+      }
+      case RFPageArchive: {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        subtitle = ![defaults boolForKey:kRedditFilterArchiveRestore]         ? @"Off"
+                   : [defaults boolForKey:kRedditFilterArchiveProfiles] ? @"Removed items and profiles"
+                                                                        : @"Removed items";
+        icon = @"rpl3/archive"; symbol = @"archivebox";
         break;
       }
       default: break;
