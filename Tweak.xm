@@ -763,7 +763,11 @@ static BOOL RFIsAPIHost(NSString *host) {
           found = all;
         }
         NSData *restored = RFArchiveRestoredPostPage(data, found, firstCommentsPage, livePost, [operation isEqualToString:@"PostInfoById"]);
-        if (restored) RFArchiveNote(RFArchiveEventRestored, found.count);
+        // Diagnostics: how many came back (what's still missing after doesn't count).
+        if (restored && RFDiagnosticsEnabled()) {
+          NSUInteger before = RFArchiveMissingNames(data).count, after = RFArchiveMissingNames(restored).count;
+          RFArchiveNote(RFArchiveEventRestored, before > after ? before - after : 0);
+        }
         // What came back hasn't been through the filters (keywords, hidden scores and the rest).
         if (restored) restored = RFFilteredResponseData(restored, operation, prefs) ?: restored;
         void (^hand)(void) = ^{
