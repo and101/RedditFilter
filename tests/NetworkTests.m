@@ -31,6 +31,63 @@ void RFScreenRestoreCustomFeedRequest(NSURLRequest *request) {}
 void RFScreenRestoreFeedPage(NSString *operation, NSURLRequest *request) {}
 void RFScreenRestoreForgetComments(void) {}
 
+// Show removed posts and comments asks a public archive (ArchiveRestore.m), which isn't part of this test.
+NSArray<NSString *> *RFArchiveMissingNames(NSData *data) { return @[]; }
+void RFArchiveSetObserver(void (*observer)(RFArchiveEvent event, NSUInteger count)) {}
+void RFArchiveNote(RFArchiveEvent event, NSUInteger count) {}
+NSData *RFArchiveRestored(NSData *data, NSDictionary *archived) { return nil; }
+NSData *RFArchiveRestoredPage(NSData *data, NSDictionary *archived, BOOL firstPage) { return nil; }
+NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary *archived, BOOL firstPage, NSDictionary *livePost, BOOL postAnswer) { return nil; }
+BOOL RFArchiveCanShowWhole(NSData *data, NSDictionary *copy, NSDictionary *livePost) { return NO; }
+NSDictionary *RFArchiveDeletedPostCommunity(NSData *data) { return nil; }
+NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId) { return nil; }
+void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray *names)) { completion(nil); }
+void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary *found)) { completion(@{}); }
+void RFArchiveSetBadgeIcon(NSString *url) {}
+void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit, void (^completion)(NSArray *items)) { completion(nil); }
+// Hidden profiles fill profiles from the archive (ArchiveProfiles.m), which isn't part of this test.
+NSDictionary *RFArchiveRequestVariables(NSURLRequest *request) {
+  id body = request.HTTPBody.length ? [NSJSONSerialization JSONObjectWithData:request.HTTPBody options:0 error:NULL] : nil;
+  return [body isKindOfClass:NSDictionary.class] && [body[@"variables"] isKindOfClass:NSDictionary.class] ? body[@"variables"] : nil;
+}
+BOOL RFArchiveProfileIsHidden(NSData *data) { return NO; }
+BOOL RFArchiveUserCommentsIsEmpty(NSData *data) { return NO; }
+void RFArchiveNoteProfile(NSString *username, NSString *account, BOOL hidden) {}
+BOOL RFArchiveIsHiddenProfile(NSString *username, NSString *account) { return NO; }
+void RFArchiveNotePageBoundary(NSString *kind, NSString *username, NSString *account, NSString *nextCursor, double oldest) {}
+double RFArchivePageBoundary(NSString *kind, NSString *username, NSString *account, NSString *cursor) { return 0; }
+NSString *RFArchiveNextCursor(NSData *data) { return nil; }
+NSString *RFArchiveCursor(double before) { return nil; }
+double RFArchiveCursorTime(id cursor) { return 0; }
+NSString *RFArchiveRecoverCursor(double before) { return nil; }
+NSString *RFArchiveRecoverCursorFor(NSArray *items) { return nil; }
+NSSet *RFArchiveRecoverCursorSeen(id cursor) { return [NSSet set]; }
+NSArray *RFArchiveUnseen(NSArray *items, NSSet *seen) { return items; }
+double RFArchiveRecoverCursorTime(id cursor) {
+  return [cursor isKindOfClass:NSString.class] && [cursor hasPrefix:@"RedditFilterRecover:"] ? [[cursor substringFromIndex:20] doubleValue] : 0;
+}
+NSData *RFArchiveWithNextCursor(NSData *data, NSString *cursor) { return nil; }
+NSDictionary *RFArchiveCutPage(NSData *data, double before) { return nil; }
+void RFArchiveHoldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor, NSArray *edges) {}
+NSArray *RFArchiveHeldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor) { return @[]; }
+NSDictionary *RFArchiveDueEdges(NSArray *held, double before) { return @{@"due" : @[], @"rest" : @[]}; }
+NSData *RFArchiveWithEdges(NSData *page, NSArray *edges) { return nil; }
+void RFArchiveNoteResume(NSString *kind, NSString *username, NSString *account, NSString *cursor, double floor, NSString *redditCursor) {}
+NSDictionary *RFArchiveResume(NSString *kind, NSString *username, NSString *account, NSString *cursor) { return nil; }
+double RFArchiveOldestTime(NSArray *items) { return 0; }
+void RFArchiveSetCommunityIcon(NSString *url) {}
+NSData *RFArchiveProfilePostsAnswer(NSData *redditAnswer, NSArray *posts, BOOL hideNSFW, NSString *nextCursor) { return nil; }
+NSData *RFArchiveUserCommentsAnswer(NSArray *comments, NSDictionary *postTitles, NSString *nextCursor) { return nil; }
+NSDictionary *RFArchiveProfilePageSpan(NSData *data) { return nil; }
+NSArray *RFArchiveMissingProfilePosts(NSArray *archived, NSSet *shown, double oldest, double newest) { return @[]; }
+NSSet *RFArchiveGonePosts(NSData *details, NSArray *candidates, NSArray *archived) { return [NSSet set]; }
+NSData *RFArchiveProfileWithRecovered(NSData *data, NSData *cards) { return nil; }
+NSDictionary *RFArchiveCommentsPageSpan(NSData *data) { return nil; }
+NSArray *RFArchiveMissingProfileComments(NSArray *archived, NSSet *shown, double oldest, double newest) { return @[]; }
+NSURLRequest *RFArchiveCommentsByIdsRequest(NSURLRequest *signedIn, NSArray *ids) { return nil; }
+NSSet *RFArchiveGoneComments(NSData *answer, NSArray *candidates, NSArray *archived) { return [NSSet set]; }
+NSData *RFArchiveCommentsWithRecovered(NSData *data, NSData *recovered) { return nil; }
+
 // Browser login lives in LoginHelper.x, which isn't part of this test.
 NSString *RFPendingWebSession(void) { return nil; }
 void RFClearPendingWebSession(void) {}
@@ -523,6 +580,44 @@ int main(void) {
     Check(FetchLatestRelease() == RFUpdateStatusUpToDate && RFAvailableUpdate() == nil, @"Report being up to date");
     github = @[ @200, @0.05, @{@"tag_name" : @"nightly"} ];
     Check(FetchLatestRelease() == RFUpdateStatusFailed, @"Ignore a tag that isn't a release");
+
+    // The pages after a profile's last one that RedditFilter adds are its own: they never reach Reddit.
+    // Here the archive can't be asked (its stub answers nothing), so the page fails for the app to try
+    // again; with Profiles too off, the list just ends.
+    __block NSUInteger redditAsked = 0;
+    gRoute = ^NSArray *(NSString *operation, NSDictionary *body, NSURL *url) {
+      if (![url.scheme isEqual:@"data"]) redditAsked++; // the stub sees RedditFilter's own data: request too
+      return @[ @200, @0.01, @{} ];
+    };
+    NSMutableURLRequest *recoverPage = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"https://%@/", gHost]]];
+    recoverPage.HTTPMethod = @"POST";
+    [recoverPage setValue:@"UserComments" forHTTPHeaderField:@"X-APOLLO-OPERATION-NAME"];
+    recoverPage.HTTPBody = JSONBody(@{@"operationName" : @"UserComments",
+                                      @"variables" : @{@"name" : @"someone", @"sort" : @"NEW", @"after" : @"RedditFilterRecover:1700000000"}});
+    for (NSNumber *archiveOn in @[ @YES, @NO ]) {
+      [NSUserDefaults.standardUserDefaults setBool:archiveOn.boolValue forKey:kRedditFilterArchiveRestore];
+      [NSUserDefaults.standardUserDefaults setBool:archiveOn.boolValue forKey:kRedditFilterArchiveProfiles];
+      RFReloadPreferences();
+      redditAsked = 0;
+      __block NSUInteger calls = 0;
+      __block NSError *failure = nil;
+      dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+      [[session dataTaskWithRequest:recoverPage
+                  completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                    calls++;
+                    failure = error;
+                    dispatch_semaphore_signal(answered);
+                  }] resume];
+      Check(dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0, @"Answer a recovered page");
+      [NSThread sleepForTimeInterval:0.3];
+      Check(calls == 1 && redditAsked == 0,
+            [NSString stringWithFormat:@"Answer a recovered page once, without asking Reddit (%lu, %lu)", (unsigned long)calls, (unsigned long)redditAsked]);
+      Check(archiveOn.boolValue ? failure != nil : failure == nil,
+            archiveOn.boolValue ? @"Fail a recovered page when the archive can't be asked" : @"End the list when Profiles too is off");
+    }
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveRestore];
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveProfiles];
+    RFReloadPreferences();
 
     // The app's own password login, sideloaded.
     TestPasswordLogin(session);

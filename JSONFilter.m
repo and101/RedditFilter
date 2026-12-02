@@ -564,6 +564,22 @@ static BOOL RFFilterPostExtras(NSMutableDictionary *root, const RFContext *ctx) 
   BOOL changed = NO;
   NSMutableDictionary *components = RFMutableDict(RFValueAtPath(root, @"detailComponents.components"));
   NSArray *edges = RFArray(components[@"edges"]);
+  // Diagnostics: parts RedditFilter doesn't know could be a new kind of ad.
+  if (RFDiagnosticsEnabled()) {
+    static NSSet *known;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      known = [NSSet setWithArray:@[
+        @"RelatedPostsFeedUnit", @"RelatedAnswersFeedUnit", @"RelatedCommunitiesFeedUnit", @"CommentForestHeaderFeedUnit",
+        @"CommentForestEmptyStateFeedUnit", @"CommentTreeFeedUnit", @"NavigationCTAFeedUnit", @"CommentForestPlaceholderFeedElement",
+        @"ConversationAdFeedUnit", @"ConversationAdPlaceholderFeedUnit"
+      ]];
+    });
+    for (id edge in edges) {
+      NSString *type = RFString(RFValueAtPath(edge, @"node.__typename"));
+      if (type.length) [[RFSchemaDebug shared] recordPostPartType:type known:[known containsObject:type]];
+    }
+  }
   if (ctx->prefs.recommended && edges) {
     NSArray *filtered = [edges filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id edge, NSDictionary *bindings) {
       if (![RFString(RFValueAtPath(edge, @"node.__typename")) isEqualToString:@"RelatedAnswersFeedUnit"]) return YES;
@@ -1087,9 +1103,11 @@ NSURLRequest *RFPostDetailsRequest(NSURLRequest *feedRequest, NSData *feedData, 
   NSDictionary *json = RFDict([NSJSONSerialization JSONObjectWithData:feedData
                                                              options:NSJSONReadingMutableContainers
                                                                error:NULL]);
-  NSArray *ids = RFVisibleFeedPosts(json).allKeys;
-  if (!ids.count) return nil;
+  return RFPostDetailsRequestForIds(feedRequest, RFVisibleFeedPosts(json).allKeys);
+}
 
+NSURLRequest *RFPostDetailsRequestForIds(NSURLRequest *feedRequest, NSArray<NSString *> *ids) {
+  if (!ids.count || !feedRequest) return nil;
   NSDictionary *template = RFPostDetailsTemplate();
   NSMutableDictionary *body = [RFDict(template[@"body"]) mutableCopy];
   NSMutableDictionary *variables = [RFDict(body[@"variables"]) mutableCopy] ?: [NSMutableDictionary dictionary];

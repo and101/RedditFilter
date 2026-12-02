@@ -130,6 +130,35 @@ bodyTextColor
 metaTextColor
 contentStrong
 contentWeak
+# Show removed posts and comments (ArchiveRestore.m): how Reddit marks them, and what is put back
+removedByCategory
+isRemoved
+richtext
+authorInfo
+redditHandleInfo
+SubredditPost
+authorCommunityBadge
+AchievementBadge
+# Hidden profiles (ArchiveProfiles.m): the hidden-profile banner, the Comments tab, and the post card cells built
+UserComments
+redditorInfoByName
+ProfilesNoContentBannerUnit
+POST_VISITOR_FILTERED
+profileNoContentType
+MetadataCell
+PreviewTextCell
+# ...and deleted posts on profiles: the "Recovered" tag on cards, and how Reddit marks a deleted post
+FlairCell
+DeletedSubredditPost
+postsInfoByIds
+# ...and deleted comments on profiles: the comments lookup RedditFilter asks with (it has to be the app's own
+# persisted query, so its hash), and what it answers in
+LiveCommentsByIds
+ac73b4e003cdc6735a507f74e10f34e5065e26b1a0c20e4b113acd05e491141b
+commentsByIds
+# ...and a post its author deleted, made whole on its own page from a live post of its community
+outboundLink
+isArchived
 
 [legacy]
 # Before Reddit 2026.46

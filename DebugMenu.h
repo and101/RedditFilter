@@ -20,6 +20,7 @@
 // is turned off.
 
 #import <Foundation/Foundation.h>
+#import "ArchiveRestore.h"
 
 // Only the login notes in Tweak.xm still need a build with DEBUG_MENU=1.
 #ifndef REDDITFILTER_DEBUG
@@ -119,6 +120,13 @@ typedef NS_ENUM(NSUInteger, RFArticleSafariResult) {
 // Called for each feed card that isn't a post or an ad. `known` means Extra cards can hide it.
 // Keeps a short list of types, so nothing in the card itself is stored. Thread-safe.
 - (void)recordFeedCardType:(NSString *)type known:(BOOL)known operation:(NSString *)operation;
+
+// The same for a post page's parts (detailComponents) that RedditFilter doesn't know. Thread-safe.
+- (void)recordPostPartType:(NSString *)type known:(BOOL)known;
+
+// "Show removed" and "Profiles too": how asking the archive, and Reddit on their behalf, went. Counts only.
+// Thread-safe.
+- (void)recordArchiveEvent:(RFArchiveEvent)event count:(NSUInteger)count;
 
 // Hook availability is static compatibility information. Only the latest outcome is recorded,
 // while Diagnostics is on; reset/off clears that outcome. No URL or arbitrary text is accepted.

@@ -22,6 +22,8 @@ typedef struct {
   BOOL redgifsHD; // prefer the larger HD file
   BOOL redgifsHDWiFiOnly; // keep HD for Wi-Fi, rather than mobile data or Low Data Mode
   BOOL cleanShareLinks; // share plain links instead of Reddit's /s/ links tied to the account
+  BOOL archiveProfiles; // ...and fill hidden profiles from it (not a filter)
+  BOOL archiveRestore; // put back removed posts' and comments' text from an archive (not a filter)
   BOOL followingSort; // turn on Reddit's own sort menu on the Following tab (an experiment)
 } RFPrefs;
 
@@ -87,6 +89,10 @@ NSData *RFFeedHidingFullTextMatches(NSData *feedData, NSData *detailsData, RFPre
 // Keeps the app's own request for full posts as the model for RFPostDetailsRequest, so it stays
 // right when Reddit changes it.
 void RFRememberPostDetailsRequest(NSURLRequest *request);
+
+// A request for the full details (FeedPostDetailsByIds) of these posts ("t3_…"), signed in as the feed
+// request is. nil without IDs.
+NSURLRequest *RFPostDetailsRequestForIds(NSURLRequest *feedRequest, NSArray<NSString *> *ids);
 
 // Reddit plays RedGIFs posts from its own copy of the video, which has no sound. Returns the
 // RedGIFs IDs of those videos in a response (lowercase, no duplicates), or nil if there are none.

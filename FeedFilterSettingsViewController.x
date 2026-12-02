@@ -34,7 +34,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFAwards, RFScores, RFColoured, RFApollo, RFKeywordComments, RFKeywordReplies,
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
-  RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFFollowingSort,
+  RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -99,6 +99,10 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/home,icon_home", NO},
     {kRedditFilterSwipePosts, @"Swipe posts", @"Upvote, downvote or save from a feed",
      @"rpl3/swipeLeft,rpl3/upvote,icon_upvote", NO},
+    {kRedditFilterArchiveRestore, @"Show removed", @"Recover posts and comments",
+     @"rpl3/history,rpl3/hide,icon_hide", NO},
+    {kRedditFilterArchiveProfiles, @"Profiles too", @"Show archived profile activity",
+     @"rpl3/user,rpl3/hide,icon_hide", NO, kRedditFilterArchiveRestore},
     {kRedditFilterFollowingSort, @"Sort Following", @"Sort by Hot, Top and more",
      @"rpl3/sort,icon_sort", NO},
 };
@@ -450,7 +454,8 @@ typedef NS_ENUM(NSInteger, RFSection) {
   RFSectionDebug,
   RFSectionAppearance, RFSectionRootFilters, RFSectionDisplay, RFSectionMore, RFSectionFeed,
   RFSectionExperimental, RFSectionRestoreOptions, RFSectionPrivacy, RFSectionHome, RFSectionPostSwipe,
-  RFSectionSwipeHaptics, RFSectionFilterChecks, RFSectionAppChecks, RFSectionResetChecks,
+  RFSectionSwipeHaptics, RFSectionFilterChecks, RFSectionAppChecks, RFSectionResetChecks, RFSectionArchive,
+  RFSectionExperimentalPages,
 };
 
 // The IPA includes the Safari extension unless it was built without it.
@@ -467,6 +472,7 @@ static BOOL RFHasSafariExtension(void) {
 typedef NS_ENUM(NSInteger, RFPage) {
   RFPageRoot, RFPagePosts, RFPageAppearance, RFPageCollapse, RFPageRedgifs,
   RFPageBackup, RFPageDiagnostics, RFPageAbout, RFPageExperimental, RFPagePrivacy,
+  RFPageFeedPosition, RFPageArchive, // under Experimental features
 };
 static char kRFPageKey, kRFSnapshotKey;
 static RFPage RFCurrentPage(id settings) {
@@ -474,7 +480,7 @@ static RFPage RFCurrentPage(id settings) {
 }
 static NSString *RFPageTitle(RFPage page) {
   return @[@"RedditFilter", @"Posts and ads", @"Appearance", @"Swipe gestures", @"RedGIFs",
-           @"Backup", @"Diagnostics", @"About", @"Experimental features", @"Privacy"][page];
+           @"Backup", @"Diagnostics", @"About", @"Experimental features", @"Privacy", @"Feed position", @"Archive"][page];
 }
 static NSArray *RFDebugSnapshot(id settings) {
   return objc_getAssociatedObject(settings, &kRFSnapshotKey) ?: @[];
@@ -499,7 +505,9 @@ static BOOL RFShowsHomeSection(void) {
 static NSArray<NSNumber *> *RFSections(id settings) {
   switch (RFCurrentPage(settings)) {
     case RFPagePosts: return RFShowsHomeSection() ? @[@(RFSectionFilters), @(RFSectionHome)] : @[@(RFSectionFilters)];
-    case RFPageExperimental: return @[@(RFSectionFeed), @(RFSectionRestoreOptions)];
+    case RFPageExperimental: return @[@(RFSectionExperimentalPages)];
+    case RFPageFeedPosition: return @[@(RFSectionFeed), @(RFSectionRestoreOptions)];
+    case RFPageArchive: return @[@(RFSectionArchive)];
     case RFPageAppearance: return @[@(RFSectionAppearance)];
     case RFPageCollapse:
       return @[@(RFSectionSwipe), @(RFSectionCollapse), @(RFSectionPostSwipe), @(RFSectionSwipeHaptics)];
@@ -528,12 +536,16 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
     case RFSectionRedgifs: return @[@(RFDirect), @(RFSD), @(RFMobileSD)];
     case RFSectionPrivacy: return @[@(RFCleanShare), @(RFBlockTrackers)];
     case RFSectionHome: return @[@(RFStartFollowing), @(RFFollowingSort)];
+    case RFSectionArchive: return @[@(RFArchiveRestore), @(RFArchiveProfiles)];
     case RFSectionPostSwipe: return @[@(RFSwipePosts)];
     case RFSectionSwipeHaptics: return @[@(RFHaptics)];
     default: return @[];
   }
 }
 static RFPage RFDestination(id settings, NSIndexPath *path) {
+  // Experimental features is a short list of its own pages.
+  if (RFCurrentPage(settings) == RFPageExperimental)
+    return path.row == 0 ? RFPageFeedPosition : path.row == 1 ? RFPageArchive : RFPageRoot;
   if (RFCurrentPage(settings) != RFPageRoot) return RFPageRoot;
   RFSection section = [RFSections(settings)[path.section] integerValue];
   if (section == RFSectionRootFilters && path.row == 0) return RFPagePosts;
@@ -619,6 +631,7 @@ static NSString *RFFooterText(id settings, NSInteger section) {
     case RFSectionRestoreOptions:
       return @"\"Restore for\" sets how long your place is kept after you leave Reddit.";
     case RFSectionExperimental: return nil;
+    case RFSectionExperimentalPages: return @"These are new, so they're off by default. They can stop working when Reddit changes.";
     case RFSectionSwipe:
       return @"Turn on \"Swipe left\" and \"Swipe right\" to collapse either way. Swiping a collapsed comment or the "
              @"post itself still changes post or goes back. With \"Swipe to collapse\" off, a tap collapses comments "
@@ -646,6 +659,11 @@ static NSString *RFFooterText(id settings, NSInteger section) {
       return @"Use Reddit for a minute, then share the report. Nothing leaves your device unless you copy or share "
              @"it. Results are cleared when Reddit closes or you turn off \"Diagnostics\".";
     case RFSectionAbout: return @"Based on original work by level3tjg and NicholasBly.";
+    case RFSectionArchive:
+      return @"\"Show removed\" sends Arctic Shift the IDs of removed or deleted posts and comments you open, and "
+             @"the community of a deleted post. It shows the text if the archive saved it.\n\n\"Profiles too\" shows archived posts and comments on "
+             @"hidden profiles and restores deleted ones on other profiles. It sends Arctic Shift the usernames of "
+             @"the profiles you open, and the IDs of the posts their comments are on.";
     case RFSectionHome:
       return @"Reddit opens Home on the tab you last used. \"Start on Following\" opens it on Following every time.\n\n"
              @"Restart Reddit after changing \"Sort Following\".";
@@ -1172,6 +1190,7 @@ static void RFKeepTableInSheet(UITableView *table) {
   RFSection kind = RFSectionAt(self, section);
   if (kind == RFSectionRestoreOptions || kind == RFSectionAppearance) return RFTags(kind).count + 1;
   if (kind == RFSectionExperimental) return 1;
+  if (kind == RFSectionExperimentalPages) return 2;
   if (RFTags(kind).count) return RFTags(kind).count;
   switch (kind) {
     case RFSectionStats: return 1;
@@ -1224,11 +1243,25 @@ static void RFKeepTableInSheet(UITableView *table) {
         break;
       case RFPageExperimental: {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-        BOOL keep = [defaults boolForKey:kRedditFilterKeepFeedPosition];
-        subtitle = !keep ? @"Off"
+        BOOL keep = [defaults boolForKey:kRedditFilterKeepFeedPosition], archive = [defaults boolForKey:kRedditFilterArchiveRestore];
+        subtitle = keep && archive ? @"Feed position and archive" : keep ? @"Feed position" : archive ? @"Archive" : @"Off";
+        icon = @"rpl3/lab,rpl3/beaker,rpl3/science"; symbol = @"flask";
+        break;
+      }
+      case RFPageFeedPosition: {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        subtitle = ![defaults boolForKey:kRedditFilterKeepFeedPosition]         ? @"Off"
                    : [defaults boolForKey:kRedditFilterRestoreScreens] ? @"Feed position and screens"
                                                                        : @"Feed position";
-        icon = @"rpl3/lab,rpl3/beaker,rpl3/science"; symbol = @"flask";
+        icon = @"rpl3/history,rpl3/clock"; symbol = @"clock.arrow.circlepath";
+        break;
+      }
+      case RFPageArchive: {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        subtitle = ![defaults boolForKey:kRedditFilterArchiveRestore]         ? @"Off"
+                   : [defaults boolForKey:kRedditFilterArchiveProfiles] ? @"Removed items and profiles"
+                                                                        : @"Removed items";
+        icon = @"rpl3/archive"; symbol = @"archivebox";
         break;
       }
       default: break;

@@ -19,6 +19,8 @@
 #import "FeedSwipe.h"
 #import "FollowingSort.h"
 #import "SavedPosts.h"
+#import "ArchiveRestore.h"
+#import "ArchiveProfiles.h"
 
 #pragma mark - Preferences
 
@@ -46,6 +48,8 @@ extern "C" void RFReloadPreferences(void) {
   prefs.redgifsHD = [defaults boolForKey:kRedditFilterRedgifsHD];
   prefs.redgifsHDWiFiOnly = [defaults boolForKey:kRedditFilterRedgifsHDWiFiOnly];
   prefs.cleanShareLinks = [defaults boolForKey:kRedditFilterCleanShareLinks];
+  prefs.archiveRestore = [defaults boolForKey:kRedditFilterArchiveRestore];
+  prefs.archiveProfiles = prefs.archiveRestore && [defaults boolForKey:kRedditFilterArchiveProfiles];
   prefs.followingSort = [defaults boolForKey:kRedditFilterFollowingSort];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
   // Keep feed position: the kept posts were filtered with the old settings, so a change forgets them
@@ -204,6 +208,53 @@ extern "C" UIImage *iconWithName(NSString *iconName) {
 
 #pragma mark - Network filtering
 
+// A drawn icon as a data: URL, which Reddit's app shows like a downloaded one.
+static NSString *RFIconDataURL(UIImage *icon) {
+  NSData *png = UIImagePNGRepresentation(icon);
+  return png.length ? [@"data:image/png;base64," stringByAppendingString:[png base64EncodedStringWithOptions:0]] : nil;
+}
+
+// Hidden profiles: the community icon on archived post cards, a grey circle with "r/".
+static void RFDrawArchiveCommunityIcon(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 3;
+    CGRect bounds = CGRectMake(0, 0, 32, 32);
+    UIImage *icon = [[[UIGraphicsImageRenderer alloc] initWithBounds:bounds format:format]
+        imageWithActions:^(UIGraphicsImageRendererContext *context) {
+          [[UIColor colorWithWhite:0.55 alpha:1] setFill];
+          [[UIBezierPath bezierPathWithOvalInRect:bounds] fill];
+          NSDictionary *attributes = @{NSFontAttributeName : [UIFont systemFontOfSize:15 weight:UIFontWeightBold],
+                                       NSForegroundColorAttributeName : UIColor.whiteColor};
+          CGSize size = [@"r/" sizeWithAttributes:attributes];
+          [@"r/" drawAtPoint:CGPointMake((32 - size.width) / 2, (32 - size.height) / 2) withAttributes:attributes];
+        }];
+    RFArchiveSetCommunityIcon(RFIconDataURL(icon));
+  });
+}
+
+// Show removed posts and comments: the icon of the "Recovered" badge on comments, a white arrow going
+// back on an orange circle, drawn once and handed over as a data: URL (so nothing is downloaded).
+static void RFDrawRecoveredBadgeIcon(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 3;
+    CGRect bounds = CGRectMake(0, 0, 16, 16);
+    UIImage *icon = [[[UIGraphicsImageRenderer alloc] initWithBounds:bounds format:format]
+        imageWithActions:^(UIGraphicsImageRendererContext *context) {
+          [[UIColor colorWithRed:0.85 green:0.23 blue:0 alpha:1] setFill];
+          [[UIBezierPath bezierPathWithOvalInRect:bounds] fill];
+          UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightBold];
+          UIImage *arrow = [[UIImage systemImageNamed:@"arrow.counterclockwise" withConfiguration:config]
+              imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+          [arrow drawInRect:CGRectMake((16 - arrow.size.width) / 2, (16 - arrow.size.height) / 2, arrow.size.width, arrow.size.height)];
+        }];
+    RFArchiveSetBadgeIcon(RFIconDataURL(icon));
+  });
+}
+
 // Marks the requests RedditFilter makes itself. Kept on the device, never sent.
 static NSString *const kRFOwnRequest = @"RedditFilterOwnRequest";
 
@@ -221,6 +272,204 @@ static BOOL RFIsOK(NSURLResponse *response, NSError *error) {
 // How long a page waits for RedditFilter's extra steps (RedGIFs videos, full post text, the next
 // page) before it's shown without the ones that haven't finished.
 static const double kRFExtraStepsDeadline = 5.0;
+
+#pragma mark - A live post to copy a deleted one from
+
+// The app's last post request (PostInfoById): its body and Apollo labels, to ask for another post the
+// same way. Only kept in memory: the app makes one each time a post is opened.
+static NSDictionary *gRFPostInfoRequest;
+
+static void RFRememberPostInfoRequest(NSURLRequest *request) {
+  NSDictionary *variables = RFArchiveRequestVariables(request);
+  if (![variables[@"id"] isKindOfClass:NSString.class]) return;
+  NSMutableDictionary *headers = [NSMutableDictionary dictionary];
+  [request.allHTTPHeaderFields enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSString *value, BOOL *stop) {
+    if ([name.uppercaseString hasPrefix:@"X-APOLLO-"]) headers[name] = value;
+  }];
+  @synchronized(kRFOwnRequest) {
+    gRFPostInfoRequest = @{@"body" : request.HTTPBody, @"headers" : headers};
+  }
+}
+
+// That request for another post, signed in as this request (any of the app's GraphQL requests) is.
+static NSURLRequest *RFPostInfoRequest(NSURLRequest *signedIn, NSString *postId) {
+  NSDictionary *saved;
+  @synchronized(kRFOwnRequest) {
+    saved = gRFPostInfoRequest;
+  }
+  NSMutableDictionary *body = saved ? [[NSJSONSerialization JSONObjectWithData:saved[@"body"] options:NSJSONReadingMutableContainers error:NULL] mutableCopy] : nil;
+  NSMutableDictionary *variables = [body isKindOfClass:NSDictionary.class] && [body[@"variables"] isKindOfClass:NSDictionary.class]
+                                       ? [body[@"variables"] mutableCopy]
+                                       : nil;
+  if (!variables || !signedIn) return nil;
+  variables[@"id"] = postId;
+  body[@"variables"] = variables;
+  NSData *newBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
+  if (!newBody) return nil;
+  NSMutableURLRequest *request = [signedIn mutableCopy];
+  request.HTTPBody = newBody;
+  NSMutableDictionary *headers = [request.allHTTPHeaderFields mutableCopy];
+  for (NSString *name in request.allHTTPHeaderFields)
+    if ([name.uppercaseString hasPrefix:@"X-APOLLO-"]) [headers removeObjectForKey:name];
+  [headers addEntriesFromDictionary:saved[@"headers"]];
+  headers[@"Content-Length"] = [NSString stringWithFormat:@"%lu", (unsigned long)newBody.length];
+  request.allHTTPHeaderFields = headers;
+  return RFOwnRequest(request);
+}
+
+// Asks Reddit for the candidates in turn, from index, until one is a whole live post of the community.
+// Says whether Reddit answered at all (so a miss is worth remembering).
+static void RFArchiveTryLivePost(NSURLSession *session, NSURLRequest *signedIn, NSArray<NSString *> *candidates, NSUInteger index,
+                                 NSString *communityId, BOOL answered, void (^finish)(NSDictionary *post, BOOL answered)) {
+  NSURLRequest *request = index < candidates.count ? RFPostInfoRequest(signedIn, candidates[index]) : nil;
+  if (!request) return finish(nil, answered);
+  [[session dataTaskWithRequest:request
+              completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                BOOL ok = RFIsOK(response, error);
+                NSDictionary *post = ok ? RFArchiveLivePostTemplate(data, communityId) : nil;
+                if (post) return finish(post, YES);
+                RFArchiveTryLivePost(session, signedIn, candidates, index + 1, communityId, answered || ok, finish);
+              }] resume];
+}
+
+// A live post of the community ({id, name}) to copy a post its author deleted from: one of the
+// archive's newest posts there, as Reddit shows it now. Kept for a while per account and community (it
+// says whether the account has joined it); one lookup at a time, shared by the answers waiting for it.
+// nil when there's none (or it took too long).
+static void RFArchiveLivePost(NSURLSession *session, NSURLRequest *signedIn, NSDictionary *community, void (^done)(NSDictionary *post)) {
+  static NSMutableDictionary<NSString *, NSDictionary *> *found; // {key: {post, at}}
+  static NSMutableDictionary<NSString *, NSDate *> *failedAt;
+  static NSMutableDictionary<NSString *, NSMutableArray *> *waiting;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    found = [NSMutableDictionary dictionary];
+    failedAt = [NSMutableDictionary dictionary];
+    waiting = [NSMutableDictionary dictionary];
+  });
+  NSString *communityId = community[@"id"], *name = community[@"name"];
+  NSString *account = RFFeedAccount(signedIn);
+  // Without knowing the account, nothing is shared or kept (the live post says whether it has joined).
+  NSString *key = account.length ? [NSString stringWithFormat:@"%@|%@", account, communityId] : [NSUUID UUID].UUIDString;
+  BOOL keep = account.length > 0;
+  NSObject *lock = [NSObject new];
+  __block BOOL answered = NO;
+  void (^answerOnce)(NSDictionary *) = ^(NSDictionary *post) {
+    @synchronized(lock) {
+      if (answered) return;
+      answered = YES;
+    }
+    done(post);
+  };
+  BOOL first;
+  @synchronized(waiting) {
+    NSDictionary *kept = found[key];
+    if (kept && -[kept[@"at"] timeIntervalSinceNow] < 600) return done(kept[@"post"]);
+    // Not asked again for a while after Reddit had none.
+    NSDate *failed = failedAt[key];
+    if (failed && -failed.timeIntervalSinceNow < 300) return done(nil);
+    first = !waiting[key];
+    if (first) waiting[key] = [NSMutableArray array];
+    [waiting[key] addObject:answerOnce];
+  }
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                   answerOnce(nil);
+                 });
+  if (!first) return;
+  void (^finish)(NSDictionary *, BOOL) = ^(NSDictionary *post, BOOL redditAnswered) {
+    NSArray *blocks;
+    @synchronized(waiting) {
+      blocks = waiting[key];
+      [waiting removeObjectForKey:key];
+      // Old entries go, so neither grows for good.
+      for (NSString *old in [failedAt allKeys])
+        if (-failedAt[old].timeIntervalSinceNow >= 300) [failedAt removeObjectForKey:old];
+      if (found.count >= 50) [found removeAllObjects];
+      if (post && keep) {
+        found[key] = @{@"post" : post, @"at" : [NSDate date]};
+        [failedAt removeObjectForKey:key];
+      } else if (!post && redditAnswered && keep) {
+        failedAt[key] = [NSDate date];
+      }
+    }
+    for (void (^block)(NSDictionary *) in blocks) block(post);
+  };
+  RFArchiveFetchCommunityPosts(name, ^(NSArray<NSString *> *names) {
+    // Tried in turn, up to three: the newest can already be removed.
+    RFArchiveTryLivePost(session, signedIn, names.count > 3 ? [names subarrayWithRange:NSMakeRange(0, 3)] : names, 0, communityId, NO, finish);
+  });
+}
+
+// Whether a post its author deleted is shown whole: decided once per account and post (for a while),
+// from the archive's copy and a live post of its community, with one deadline, so its post and comments
+// answers agree (the whole post, or the pinned comment, never both or neither). Calls done with the
+// archive's copy (nil when it has none in time) and the live post (nil unless it can be made whole).
+static void RFArchiveDeletedPostDecision(NSURLSession *session, NSURLRequest *request, NSData *data, NSString *postName,
+                                         NSDictionary *community, void (^done)(NSDictionary *copy, NSDictionary *livePost)) {
+  static NSMutableDictionary<NSString *, NSDictionary *> *decided; // {key: {copy?, live?, at}}
+  static NSMutableDictionary<NSString *, NSMutableArray *> *waiting;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    decided = [NSMutableDictionary dictionary];
+    waiting = [NSMutableDictionary dictionary];
+  });
+  NSString *account = RFFeedAccount(request);
+  NSString *key = account.length ? [NSString stringWithFormat:@"%@|%@", account, postName] : [NSUUID UUID].UUIDString;
+  BOOL keep = account.length > 0;
+  void (^hand)(NSDictionary *) = ^(NSDictionary *decision) {
+    done(decision[@"copy"], decision[@"live"]);
+  };
+  @synchronized(waiting) {
+    NSDictionary *kept = decided[key];
+    if (kept && -[kept[@"at"] timeIntervalSinceNow] < 600) return hand(kept);
+    BOOL first = !waiting[key];
+    if (first) waiting[key] = [NSMutableArray array];
+    [waiting[key] addObject:hand];
+    if (!first) return;
+  }
+  NSObject *lock = [NSObject new];
+  __block NSDictionary *copy = nil, *livePost = nil;
+  __block BOOL settled = NO;
+  void (^settle)(void) = ^{
+    NSDictionary *decisionCopy, *decisionLive;
+    @synchronized(lock) {
+      if (settled) return;
+      settled = YES;
+      decisionCopy = copy;
+      decisionLive = RFArchiveCanShowWhole(data, copy, livePost) ? livePost : nil;
+    }
+    NSMutableDictionary *decision = [NSMutableDictionary dictionaryWithObject:[NSDate date] forKey:@"at"];
+    if (decisionCopy) decision[@"copy"] = decisionCopy;
+    if (decisionLive) decision[@"live"] = decisionLive;
+    NSArray *blocks;
+    @synchronized(waiting) {
+      blocks = waiting[key];
+      [waiting removeObjectForKey:key];
+      for (NSString *old in [decided allKeys])
+        if (-[decided[old][@"at"] timeIntervalSinceNow] >= 600) [decided removeObjectForKey:old];
+      if (keep) decided[key] = decision;
+    }
+    for (void (^block)(NSDictionary *) in blocks) block(decision);
+  };
+  dispatch_group_t group = dispatch_group_create();
+  dispatch_group_enter(group);
+  RFArchiveFetch(@[ postName ], ^(NSDictionary *found) {
+    @synchronized(lock) {
+      if (!settled) copy = [found[postName] isKindOfClass:NSDictionary.class] ? found[postName] : nil;
+    }
+    dispatch_group_leave(group);
+  });
+  dispatch_group_enter(group);
+  RFArchiveLivePost(session, request, community, ^(NSDictionary *post) {
+    @synchronized(lock) {
+      if (!settled) livePost = post;
+    }
+    dispatch_group_leave(group);
+  });
+  dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), settle);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), settle);
+}
 
 extern "C" NSString *RFPendingWebSession(void);
 extern "C" void RFClearPendingWebSession(void);
@@ -475,6 +724,359 @@ static BOOL RFIsAPIHost(NSString *host) {
     };
   }
 
+  // Show removed posts and comments: what Reddit sent without its text gets it back from the archive
+  // (ArchiveRestore.m) before the app sees it. Only waits when there's any, and not for long. The
+  // details of posts on a feed too, which the app shows its cards with (so a deleted post put back on
+  // a profile isn't dropped again), but not RedditFilter's own, which check what Reddit really says.
+  // A post its author deleted is copied from a live post of its community, asked for the way the app
+  // asks for posts.
+  BOOL ownRequest = [NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request] != nil;
+  if (prefs.archiveRestore && [operation isEqualToString:@"PostInfoById"] && !ownRequest) RFRememberPostInfoRequest(request);
+  if (prefs.archiveRestore && !ownRequest &&
+      ([operation isEqualToString:@"PostInfoByIdComments"] || [operation isEqualToString:@"PostInfoById"] ||
+       [operation isEqualToString:@"FeedPostDetailsByIds"])) {
+    RFDrawRecoveredBadgeIcon();
+    NSDictionary *commentVariables = RFArchiveRequestVariables(request);
+    BOOL firstCommentsPage = ![commentVariables[@"after"] isKindOfClass:NSString.class] && ![commentVariables[@"cursor"] isKindOfClass:NSString.class];
+    NSURLSession *session = self;
+    void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
+    completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
+      NSArray *missing = RFIsOK(response, error) ? RFArchiveMissingNames(data) : nil;
+      if (!missing.count) return appHandler(data, response, error);
+      // Handed back on the queue the app expects it on.
+      NSOperationQueue *queue = NSOperationQueue.currentQueue;
+      // The archive's copies and, for a post its author deleted, whether it's shown whole (decided once
+      // for its post and comments answers). Both give up on their own after a few seconds.
+      NSDictionary *community = RFArchiveDeletedPostCommunity(data);
+      NSString *deletedName = [missing containsObject:community[@"post"]] ? community[@"post"] : nil;
+      dispatch_group_t group = dispatch_group_create();
+      __block NSDictionary *found = nil, *deletedCopy = nil, *livePost = nil;
+      dispatch_group_enter(group);
+      RFArchiveFetch(missing, ^(NSDictionary *archived) {
+        found = archived;
+        dispatch_group_leave(group);
+      });
+      if (deletedName) {
+        dispatch_group_enter(group);
+        RFArchiveDeletedPostDecision(session, request, data, deletedName, community, ^(NSDictionary *copy, NSDictionary *post) {
+          deletedCopy = copy;
+          livePost = post;
+          dispatch_group_leave(group);
+        });
+      }
+      dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (deletedName) {
+          // The deleted post's copy is the shared decision's, whatever this answer's own lookup found.
+          NSMutableDictionary *all = [found mutableCopy] ?: [NSMutableDictionary dictionary];
+          if (deletedCopy) all[deletedName] = deletedCopy;
+          else [all removeObjectForKey:deletedName];
+          found = all;
+        }
+        NSData *restored = RFArchiveRestoredPostPage(data, found, firstCommentsPage, livePost, [operation isEqualToString:@"PostInfoById"]);
+        // Diagnostics: how many came back (what's still missing after doesn't count).
+        if (restored && RFDiagnosticsEnabled()) {
+          NSUInteger before = RFArchiveMissingNames(data).count, after = RFArchiveMissingNames(restored).count;
+          RFArchiveNote(RFArchiveEventRestored, before > after ? before - after : 0);
+        }
+        // What came back hasn't been through the filters (keywords, hidden scores and the rest).
+        if (restored) restored = RFFilteredResponseData(restored, operation, prefs) ?: restored;
+        void (^hand)(void) = ^{
+          appHandler(restored ?: data, response, error);
+        };
+        if (queue) [queue addOperationWithBlock:hand];
+        else hand();
+      });
+    };
+  }
+
+  // Profiles too: the Posts and Comments tabs of a profile Reddit hides are filled from the archive
+  // (ArchiveProfiles.m), and deleted posts and comments are put back on other profiles. The later pages of a hidden
+  // profile carry RedditFilter's own cursor, so they're always answered here and never reach Reddit,
+  // even after the switch is turned off (the list just ends). So do the pages after the last one of
+  // other profiles, of deleted items the archive has more of than one search gives.
+  BOOL profileTab = [operation isEqualToString:@"ProfileFeedSdui"] || [operation isEqualToString:@"UserComments"];
+  NSDictionary *profileVariables = profileTab ? RFArchiveRequestVariables(request) : nil;
+  id afterValue = profileVariables[@"after"];
+  NSString *profileAfter = [afterValue isKindOfClass:NSString.class] && [afterValue length] ? afterValue : nil;
+  double archiveBefore = RFArchiveCursorTime(profileAfter);
+  if (profileTab && (prefs.archiveProfiles || archiveBefore > 0 || RFArchiveRecoverCursorTime(profileAfter) > 0)) {
+    RFDrawArchiveCommunityIcon();
+    BOOL posts = [operation isEqualToString:@"ProfileFeedSdui"];
+    id usernameValue = profileVariables[posts ? @"username" : @"name"];
+    NSString *username = [usernameValue isKindOfClass:NSString.class] ? usernameValue : nil;
+    NSString *account = RFFeedAccount(request);
+    BOOL archiveOn = prefs.archiveProfiles, hideNSFW = prefs.nsfw;
+    RFPrefs pagePrefs = prefs;
+    void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
+    // A page RedditFilter made, through the same filters as Reddit's (keywords, scores and the rest).
+    NSData *(^filtered)(NSData *) = ^NSData *(NSData *page) {
+      return page ? (RFFilteredResponseData(page, operation, pagePrefs) ?: page) : nil;
+    };
+    // Hands over a page of the archive's items: after Reddit's answer (its banner) on the first page.
+    void (^answer)(NSData *, NSURLResponse *) = ^(NSData *redditAnswer, NSURLResponse *response) {
+      NSOperationQueue *queue = NSOperationQueue.currentQueue;
+      void (^finish)(NSData *, NSError *) = ^(NSData *page, NSError *failure) {
+        void (^hand)(void) = ^{
+          appHandler(failure ? nil : page, failure ? nil : response, failure);
+        };
+        if (queue) [queue addOperationWithBlock:hand];
+        else hand();
+      };
+      if (!archiveOn) // turned off while the list was open: it ends here
+        return finish(posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, nil) : RFArchiveUserCommentsAnswer(@[], @{}, nil), nil);
+      static const NSUInteger pageSize = 25;
+      RFArchiveFetchUserPage(posts ? @"posts" : @"comments", username, 0, archiveBefore, pageSize, ^(NSArray *items) {
+        if (!items) {
+          // The archive couldn't be asked: the first page is Reddit's own, and a later one fails, so the
+          // app can try it again.
+          if (archiveBefore > 0) return finish(nil, [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil]);
+          return finish(redditAnswer, nil);
+        }
+        NSString *next = items.count >= pageSize ? RFArchiveCursor(RFArchiveOldestTime(items)) : nil;
+        if (posts) return finish(filtered(RFArchiveProfilePostsAnswer(archiveBefore > 0 ? nil : redditAnswer, items, hideNSFW, next)), nil);
+        // The titles of the posts the comments are on, which the archive keeps with the posts.
+        NSMutableOrderedSet *links = [NSMutableOrderedSet orderedSet];
+        for (NSDictionary *comment in items)
+          if ([comment isKindOfClass:NSDictionary.class] && [comment[@"link_id"] isKindOfClass:NSString.class]) [links addObject:comment[@"link_id"]];
+        if (!links.count) return finish(filtered(RFArchiveUserCommentsAnswer(items, @{}, next)), nil);
+        RFArchiveFetch(links.array, ^(NSDictionary *found) {
+          NSMutableDictionary *titles = [NSMutableDictionary dictionary];
+          for (NSString *link in found)
+            if ([found[link] isKindOfClass:NSDictionary.class] && [found[link][@"title"] isKindOfClass:NSString.class])
+              titles[link] = found[link][@"title"];
+          finish(filtered(RFArchiveUserCommentsAnswer(items, titles, next)), nil);
+        });
+      });
+    };
+    if (archiveBefore > 0) {
+      NSHTTPURLResponse *ok = [[NSHTTPURLResponse alloc] initWithURL:request.URL
+                                                          statusCode:200
+                                                         HTTPVersion:@"HTTP/1.1"
+                                                        headerFields:@{@"Content-Type" : @"application/json"}];
+      return %orig([NSURLRequest requestWithURL:[NSURL URLWithString:@"data:application/json,%7B%7D"]],
+                   ^(NSData *data, NSURLResponse *_, NSError *error) {
+                     if (error) return appHandler(nil, nil, error); // cancelled: nothing is asked
+                     answer(nil, ok);
+                   });
+    }
+    NSURLSession *session = self;
+    // Of the archive's items (candidates of them, as names), the ones Reddit says are gone, as a page of
+    // the tab's own with nextCursor, through the filters (Reddit's page has been already). Comments are
+    // asked about with LiveCommentsByIds, and the titles of the posts they're on come from the archive,
+    // only for those. page is nil when none are gone; asked is NO when there was nothing to ask, or no
+    // way to; failed when Reddit couldn't be asked. Nothing more is asked once stopped says so (the page
+    // has gone to the app without waiting).
+    void (^goneItems)(NSArray *, NSArray *, NSString *, BOOL (^)(void), void (^)(NSData *, BOOL, BOOL)) =
+        ^(NSArray *archived, NSArray *candidates, NSString *next, BOOL (^stopped)(void), void (^done)(NSData *page, BOOL asked, BOOL failed)) {
+          NSURLRequest *lookup = posts ? RFPostDetailsRequestForIds(request, candidates) : RFArchiveCommentsByIdsRequest(request, candidates);
+          if (!lookup) return done(nil, NO, NO);
+          [[session dataTaskWithRequest:RFOwnRequest(lookup)
+                      completionHandler:^(NSData *lookupData, NSURLResponse *lookupResponse, NSError *lookupError) {
+                        BOOL answered = RFIsOK(lookupResponse, lookupError);
+                        // An answer without the list (such as Reddit no longer knowing the request) says nothing.
+                        id lookupJSON = answered && lookupData.length ? [NSJSONSerialization JSONObjectWithData:lookupData options:0 error:NULL] : nil;
+                        id list = [lookupJSON isKindOfClass:NSDictionary.class] && [lookupJSON[@"data"] isKindOfClass:NSDictionary.class]
+                                      ? lookupJSON[@"data"][posts ? @"postsInfoByIds" : @"commentsByIds"]
+                                      : nil;
+                        BOOL ok = answered && [list isKindOfClass:NSArray.class];
+                        RFArchiveNote(!answered ? (posts ? RFArchiveEventPostsFailed : RFArchiveEventCommentsFailed)
+                                      : !ok     ? (posts ? RFArchiveEventPostsUnknown : RFArchiveEventCommentsUnknown)
+                                                : (posts ? RFArchiveEventPostsFound : RFArchiveEventCommentsFound),
+                                      1);
+                        NSSet *gone = !ok    ? nil
+                                      : posts ? RFArchiveGonePosts(lookupData, candidates, archived)
+                                              : RFArchiveGoneComments(lookupData, candidates, archived);
+                        NSMutableArray *recovered = [NSMutableArray array];
+                        NSMutableOrderedSet *links = [NSMutableOrderedSet orderedSet];
+                        for (NSDictionary *item in archived) {
+                          if (![item isKindOfClass:NSDictionary.class] || ![item[@"id"] isKindOfClass:NSString.class] ||
+                              ![gone containsObject:[(posts ? @"t3_" : @"t1_") stringByAppendingString:item[@"id"]]])
+                            continue;
+                          [recovered addObject:item];
+                          if (!posts && [item[@"link_id"] isKindOfClass:NSString.class]) [links addObject:item[@"link_id"]];
+                        }
+                        if (!recovered.count) return done(nil, YES, !ok);
+                        if (stopped && stopped()) return;
+                        RFArchiveNote(RFArchiveEventRestored, recovered.count);
+                        if (posts) return done(filtered(RFArchiveProfilePostsAnswer(nil, recovered, hideNSFW, next)), YES, NO);
+                        void (^insert)(NSDictionary *) = ^(NSDictionary *titles) {
+                          done(filtered(RFArchiveUserCommentsAnswer(recovered, titles ?: @{}, next)), YES, NO);
+                        };
+                        if (!links.count) return insert(nil);
+                        RFArchiveFetch(links.array, ^(NSDictionary *found) {
+                          NSMutableDictionary *titles = [NSMutableDictionary dictionary];
+                          for (NSString *link in found)
+                            if ([found[link] isKindOfClass:NSDictionary.class] && [found[link][@"title"] isKindOfClass:NSString.class])
+                              titles[link] = found[link][@"title"];
+                          insert(titles);
+                        });
+                      }] resume];
+        };
+    // How many posts or comments a page of the tab has.
+    NSUInteger (^pageCount)(NSData *) = ^NSUInteger(NSData *page) {
+      return posts ? [RFArchiveProfilePageSpan(page)[@"posts"] count] : [RFArchiveCommentsPageSpan(page)[@"comments"] count];
+    };
+    static const NSUInteger kRFArchiveBatch = 100;
+    // Deleted and removed posts and comments on a profile that isn't hidden: Reddit leaves them out. The
+    // archive's items from the span of time the page covers (from where the last page ended, and on the
+    // last page everything older) that aren't on it are looked up on Reddit, and the ones it says are
+    // gone are put back. Only for the newest-first order, the only one the archive has.
+    void (^recoverDeleted)(NSData *, NSURLResponse *) = ^(NSData *data, NSURLResponse *response) {
+      NSString *kind = posts ? @"posts" : @"comments";
+      NSDictionary *span = posts ? RFArchiveProfilePageSpan(data) : RFArchiveCommentsPageSpan(data);
+      if (!span) return appHandler(data, response, nil);
+      NSOperationQueue *queue = NSOperationQueue.currentQueue;
+      NSObject *lock = [NSObject new];
+      __block BOOL delivered = NO;
+      void (^deliver)(NSData *) = ^(NSData *page) {
+        @synchronized(lock) {
+          if (delivered) return;
+          delivered = YES;
+        }
+        void (^hand)(void) = ^{
+          appHandler(page ?: data, response, nil);
+        };
+        if (queue) [queue addOperationWithBlock:hand];
+        else hand();
+      };
+      BOOL (^shown)(void) = ^BOOL {
+        @synchronized(lock) {
+          return delivered;
+        }
+      };
+      // Not worth holding the page up for long.
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
+                     dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                       deliver(nil);
+                     });
+      BOOL more = [span[@"hasNextPage"] boolValue];
+      double oldest = more ? [span[@"oldest"] doubleValue] : 0;
+      // The first page goes up to now, so items newer than its newest that are gone count too. Items from
+      // the moment the last page ended at went on that page, so not on this one too.
+      double boundary = profileAfter ? RFArchivePageBoundary(kind, username, account, profileAfter) : 0;
+      double newest = profileAfter ? (boundary > 0 ? nextafter(boundary, 0) : [span[@"newest"] doubleValue]) : 0;
+      // A later page that's empty and has no known start isn't worth a search of everything.
+      if (profileAfter && newest == 0) return deliver(nil);
+      NSString *redditNext = posts ? RFArchiveNextCursor(data) : span[@"endCursor"];
+      RFArchiveNotePageBoundary(kind, username, account, redditNext, [span[@"oldest"] doubleValue]);
+      RFArchiveFetchUserPage(kind, username, oldest > 0 ? oldest - 1 : 0, newest > 0 ? newest + 1 : 0, kRFArchiveBatch, ^(NSArray *archived) {
+        if (shown()) return; // too late: not worth asking Reddit
+        // When the archive has more items from the page's span of time than one search gives (on the last
+        // page, everything older), pages of RedditFilter's own go on with them, and then (but for the last
+        // page) on to Reddit's next page.
+        BOOL reachesBack = archived.count >= kRFArchiveBatch && (!more || RFArchiveOldestTime(archived) > oldest);
+        NSString *next = reachesBack && (!more || redditNext.length) ? RFArchiveRecoverCursorFor(archived) : nil;
+        NSArray *missing = posts ? RFArchiveMissingProfilePosts(archived, span[@"posts"], oldest, newest)
+                                 : RFArchiveMissingProfileComments(archived, span[@"comments"], oldest, newest);
+        goneItems(archived, missing, nil, shown, ^(NSData *recovered, BOOL asked, BOOL failed) {
+          if (shown()) return;
+          if (failed) return deliver(nil);
+          NSData *page = !recovered ? nil : posts ? RFArchiveProfileWithRecovered(data, recovered) : RFArchiveCommentsWithRecovered(data, recovered);
+          if (!next) return deliver(page);
+          // The page's own items older than where the search ended go on the pages after it.
+          NSDictionary *cut = RFArchiveCutPage(page ?: data, RFArchiveOldestTime(archived));
+          RFArchiveHoldEdges(kind, username, account, next, cut[@"held"]);
+          if (more) RFArchiveNoteResume(kind, username, account, next, oldest, redditNext);
+          deliver(RFArchiveWithNextCursor(cut[@"page"], next));
+        });
+      });
+    };
+    // The pages of RedditFilter's own (RFArchiveRecoverCursor), which never reach Reddit: the archive's
+    // older items a search at a time, and of each only the ones Reddit says are gone. Within a page's span
+    // of time, they end by handing over to Reddit's next page; after the last page, the list ends. A
+    // search that finds none goes on to the next, up to a few, and then they end anyway: after an empty
+    // page the app just asks for the next, so a long run of live items (such as past where Reddit's list
+    // stops) would go on asking.
+    double recoverBefore = RFArchiveRecoverCursorTime(profileAfter);
+    if (recoverBefore > 0) {
+      NSHTTPURLResponse *ok = [[NSHTTPURLResponse alloc] initWithURL:request.URL
+                                                          statusCode:200
+                                                         HTTPVersion:@"HTTP/1.1"
+                                                        headerFields:@{@"Content-Type" : @"application/json"}];
+      return %orig([NSURLRequest requestWithURL:[NSURL URLWithString:@"data:application/json,%7B%7D"]],
+                   ^(NSData *_, NSURLResponse *__, NSError *error) {
+                     if (error) return appHandler(nil, nil, error); // cancelled: nothing is asked
+                     NSOperationQueue *queue = NSOperationQueue.currentQueue;
+                     // A failure lets the app try the page again.
+                     void (^finish)(NSData *, BOOL) = ^(NSData *page, BOOL failed) {
+                       NSData *end = posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, nil) : RFArchiveUserCommentsAnswer(@[], @{}, nil);
+                       void (^hand)(void) = ^{
+                         if (failed) appHandler(nil, nil, [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil]);
+                         else appHandler(page ?: end, ok, nil);
+                       };
+                       if (queue) [queue addOperationWithBlock:hand];
+                       else hand();
+                     };
+                     // Reddit's own items held back from its last page: the list never ends without them.
+                     NSString *kind = posts ? @"posts" : @"comments";
+                     NSArray *held = RFArchiveHeldEdges(kind, username, account, profileAfter);
+                     // Within a page's span: where it starts, and Reddit's cursor for the page after it.
+                     NSDictionary *resume = RFArchiveResume(kind, username, account, profileAfter);
+                     double floor = [resume[@"floor"] doubleValue];
+                     NSString *redditNext = resume[@"cursor"];
+                     void (^end)(void) = ^{
+                       NSData *last = posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, redditNext) : RFArchiveUserCommentsAnswer(@[], @{}, redditNext);
+                       finish(RFArchiveWithEdges(last, held) ?: last, NO);
+                     };
+                     void (^fail)(void) = ^{
+                       if (held.count) end(); // rather than keep Reddit's own waiting on the archive
+                       else finish(nil, YES);
+                     };
+                     if (!archiveOn) return end(); // turned off while the list was open: it ends here
+                     static const NSUInteger kRFRecoverSearches = 4;
+                     // Handed itself (as me) to go on to the next search.
+                     // With items already seen from the second the last search ended at, that second is searched
+                     // again without them.
+                     void (^search)(id, double, NSSet *, NSUInteger) = ^(id me, double before, NSSet *seen, NSUInteger searches) {
+                       RFArchiveFetchUserPage(kind, username, floor > 0 ? floor - 1 : 0, seen.count ? before + 1 : before, kRFArchiveBatch,
+                                              ^(NSArray *found) {
+                         if (!found) return fail();
+                         void (^again)(id, double, NSSet *, NSUInteger) = me;
+                         NSArray *archived = RFArchiveUnseen(found, seen);
+                         BOOL full = found.count >= kRFArchiveBatch;
+                         // A whole search of that second and all seen: on past it.
+                         if (!archived.count && full) return searches + 1 < kRFRecoverSearches ? again(me, before, nil, searches + 1) : end();
+                         double oldest = RFArchiveOldestTime(archived);
+                         NSString *next = full ? RFArchiveRecoverCursorFor(archived) : nil;
+                         // Nothing from before the span: that's the next Reddit page's.
+                         NSArray *candidates = posts ? RFArchiveMissingProfilePosts(archived, [NSSet set], floor, 0)
+                                                     : RFArchiveMissingProfileComments(archived, [NSSet set], floor, 0);
+                         NSString *pageNext = next ?: redditNext;
+                         goneItems(archived, candidates, pageNext, nil, ^(NSData *page, BOOL asked, BOOL failed) {
+                           if (failed) return fail();
+                           // The held items from this search's span of time go on this page too.
+                           NSDictionary *due = RFArchiveDueEdges(held, next ? oldest : 0);
+                           if ((page && pageCount(page)) || [due[@"due"] count]) {
+                             NSData *base = page ?: (posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, pageNext) : RFArchiveUserCommentsAnswer(@[], @{}, pageNext));
+                             RFArchiveHoldEdges(kind, username, account, next, due[@"rest"]);
+                             if (resume && next) RFArchiveNoteResume(kind, username, account, next, floor, redditNext);
+                             return finish(RFArchiveWithEdges(base, due[@"due"]) ?: base, NO);
+                           }
+                           if (next && (asked || !candidates.count) && searches + 1 < kRFRecoverSearches)
+                             return again(me, oldest, RFArchiveRecoverCursorSeen(next), searches + 1);
+                           end();
+                         });
+                       });
+                     };
+                     search(search, recoverBefore, RFArchiveRecoverCursorSeen(profileAfter), 0);
+                   });
+    }
+    completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
+      if (!RFIsOK(response, error)) return appHandler(data, response, error);
+      BOOL hidden;
+      if (posts) {
+        hidden = RFArchiveProfileIsHidden(data);
+        // Remembered either way: a profile that's public again stops filling its Comments tab.
+        if (!profileAfter) RFArchiveNoteProfile(username, account, hidden);
+      } else {
+        hidden = !profileAfter && RFArchiveIsHiddenProfile(username, account) && RFArchiveUserCommentsIsEmpty(data);
+      }
+      if (!hidden && [profileVariables[@"sort"] isEqual:@"NEW"]) return recoverDeleted(data, response);
+      if (!hidden) return appHandler(data, response, error);
+      answer(data, response);
+    };
+  }
+
   // Swipe posts: which posts are saved, so a right swipe can say "Unsave" (read after the app has the answer).
   BOOL isPostDetails = [operation isEqualToString:@"FeedPostDetailsByIds"];
   if (completionHandler && (isPostDetails || [operation isEqualToString:@"UpdatePostSaveState"]) && RFFeedSwipeEnabled()) {
@@ -691,7 +1293,13 @@ BOOL RFCleanCachedExperiments(void) {
 
 %end
 
+// Diagnostics hears how "Show removed" and "Profiles too" asked the archive.
+static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
+  if (RFDiagnosticsEnabled()) [[RFSchemaDebug shared] recordArchiveEvent:event count:count];
+}
+
 %ctor {
+  RFArchiveSetObserver(RFArchiveObserve);
   [NSUserDefaults.standardUserDefaults registerDefaults:@{
     kRedditFilterPromoted : @YES,
     kRedditFilterRecommended : @NO,
@@ -725,6 +1333,8 @@ BOOL RFCleanCachedExperiments(void) {
     kRedditFilterSafariLinks : @NO,
     kRedditFilterCheckUpdates : @YES,
     kRedditFilterCleanShareLinks : @NO,
+    kRedditFilterArchiveRestore : @NO,
+    kRedditFilterArchiveProfiles : @NO,
     kRedditFilterBlockTrackers : @NO,
   }];
   RFReloadPreferences();
