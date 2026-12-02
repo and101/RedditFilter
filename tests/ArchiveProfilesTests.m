@@ -293,6 +293,15 @@ int main(void) {
               [[RFProfileEdgesForTest(RFArchiveWithEdges(RFArchiveProfilePostsAnswer(nil, @[], NO, nil), postsCut[@"held"])) valueForKeyPath:@"node.groupId"]
                   isEqual:(@[ @"t3_b" ])],
           @"Hold back and hand out post cards the same way");
+    RFArchiveNoteResume(@"comments", @"someone", @"acct", @"RedditFilterRecover:1700000000", 1699000000, @"c9");
+    NSDictionary *resume = RFArchiveResume(@"comments", @"Someone", @"acct", @"RedditFilterRecover:1700000000");
+    Check([resume[@"floor"] isEqual:@1699000000] && [resume[@"cursor"] isEqual:@"c9"] &&
+              [RFArchiveHeldEdges(@"comments", @"someone", @"acct", @"RedditFilterRecover:1700000000") count] == 1,
+          [NSString stringWithFormat:@"Keep where a page's span starts and Reddit's next cursor, apart from held items: %@", resume]);
+    RFArchiveNoteResume(@"comments", @"someone", @"acct", @"RedditFilterRecover:1600000000", 0, @"c9");
+    Check(RFArchiveResume(@"comments", @"someone", @"acct", @"RedditFilterRecover:1600000000") == nil &&
+              RFArchiveResume(@"posts", @"someone", @"acct", @"RedditFilterRecover:1700000000") == nil,
+          @"Keep nothing without a span, or for another tab");
     NSArray *archivedComments = @[
       @{@"id" : @"newer", @"body" : @"Newer than the page", @"created_utc" : @1700500000, @"link_id" : @"t3_p1", @"author" : @"someone"},
       @{@"id" : @"new", @"body" : @"On the page", @"created_utc" : @1700438400, @"link_id" : @"t3_p1"},

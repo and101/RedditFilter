@@ -69,6 +69,8 @@ void RFArchiveHoldEdges(NSString *kind, NSString *username, NSString *account, N
 NSArray *RFArchiveHeldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor) { return @[]; }
 NSDictionary *RFArchiveDueEdges(NSArray *held, double before) { return @{@"due" : @[], @"rest" : @[]}; }
 NSData *RFArchiveWithEdges(NSData *page, NSArray *edges) { return nil; }
+void RFArchiveNoteResume(NSString *kind, NSString *username, NSString *account, NSString *cursor, double floor, NSString *redditCursor) {}
+NSDictionary *RFArchiveResume(NSString *kind, NSString *username, NSString *account, NSString *cursor) { return nil; }
 double RFArchiveOldestTime(NSArray *items) { return 0; }
 void RFArchiveSetCommunityIcon(NSString *url) {}
 NSData *RFArchiveProfilePostsAnswer(NSData *redditAnswer, NSArray *posts, BOOL hideNSFW, NSString *nextCursor) { return nil; }

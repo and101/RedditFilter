@@ -56,6 +56,11 @@ NSData *RFArchiveWithNextCursor(NSData *data, NSString *cursor);
 NSDictionary *RFArchiveCutPage(NSData *data, double before);
 void RFArchiveHoldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor, NSArray *edges);
 NSArray *RFArchiveHeldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor);
+// The pages of RedditFilter's own within one of Reddit's pages (not its last): where that page starts
+// (floor, seconds) and Reddit's cursor for the page after it, kept with the cursor of RedditFilter's
+// page the same way. nil when there are none.
+void RFArchiveNoteResume(NSString *kind, NSString *username, NSString *account, NSString *cursor, double floor, NSString *redditCursor);
+NSDictionary *RFArchiveResume(NSString *kind, NSString *username, NSString *account, NSString *cursor);
 // Of the held entries, {"due": the ones from `before` on (all when before is 0), "rest": the older ones}.
 NSDictionary *RFArchiveDueEdges(NSArray *held, double before);
 // The page with these list entries put in by date. nil without either.

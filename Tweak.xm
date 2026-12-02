@@ -937,12 +937,15 @@ static BOOL RFIsAPIHost(NSString *host) {
       double newest = profileAfter ? (boundary > 0 ? nextafter(boundary, 0) : [span[@"newest"] doubleValue]) : 0;
       // A later page that's empty and has no known start isn't worth a search of everything.
       if (profileAfter && newest == 0) return deliver(nil);
-      RFArchiveNotePageBoundary(kind, username, account, posts ? RFArchiveNextCursor(data) : span[@"endCursor"], [span[@"oldest"] doubleValue]);
+      NSString *redditNext = posts ? RFArchiveNextCursor(data) : span[@"endCursor"];
+      RFArchiveNotePageBoundary(kind, username, account, redditNext, [span[@"oldest"] doubleValue]);
       RFArchiveFetchUserPage(kind, username, oldest > 0 ? oldest - 1 : 0, newest > 0 ? newest + 1 : 0, kRFArchiveBatch, ^(NSArray *archived) {
         if (shown()) return; // too late: not worth asking Reddit
-        // Reddit's last page, when the archive has more older items than one search gives: the pages
-        // after it go on with them.
-        NSString *next = !more && archived.count >= kRFArchiveBatch ? RFArchiveRecoverCursorFor(archived) : nil;
+        // When the archive has more items from the page's span of time than one search gives (on the last
+        // page, everything older), pages of RedditFilter's own go on with them, and then (but for the last
+        // page) on to Reddit's next page.
+        BOOL reachesBack = archived.count >= kRFArchiveBatch && (!more || RFArchiveOldestTime(archived) > oldest);
+        NSString *next = reachesBack && (!more || redditNext.length) ? RFArchiveRecoverCursorFor(archived) : nil;
         NSArray *missing = posts ? RFArchiveMissingProfilePosts(archived, span[@"posts"], oldest, newest)
                                  : RFArchiveMissingProfileComments(archived, span[@"comments"], oldest, newest);
         goneItems(archived, missing, nil, shown, ^(NSData *recovered, BOOL asked, BOOL failed) {
@@ -953,15 +956,17 @@ static BOOL RFIsAPIHost(NSString *host) {
           // The page's own items older than where the search ended go on the pages after it.
           NSDictionary *cut = RFArchiveCutPage(page ?: data, RFArchiveOldestTime(archived));
           RFArchiveHoldEdges(kind, username, account, next, cut[@"held"]);
+          if (more) RFArchiveNoteResume(kind, username, account, next, oldest, redditNext);
           deliver(RFArchiveWithNextCursor(cut[@"page"], next));
         });
       });
     };
-    // The pages after Reddit's last one (RFArchiveRecoverCursor), which never reach Reddit: the archive's
-    // older items a search at a time, and of each only the ones Reddit says are gone. A search that
-    // finds none goes on to the next, up to a few, and then the list ends: after an empty page the app
-    // just asks for the next, so a long run of live items (such as past where Reddit's list stops) would
-    // go on asking.
+    // The pages of RedditFilter's own (RFArchiveRecoverCursor), which never reach Reddit: the archive's
+    // older items a search at a time, and of each only the ones Reddit says are gone. Within a page's span
+    // of time, they end by handing over to Reddit's next page; after the last page, the list ends. A
+    // search that finds none goes on to the next, up to a few, and then they end anyway: after an empty
+    // page the app just asks for the next, so a long run of live items (such as past where Reddit's list
+    // stops) would go on asking.
     double recoverBefore = RFArchiveRecoverCursorTime(profileAfter);
     if (recoverBefore > 0) {
       NSHTTPURLResponse *ok = [[NSHTTPURLResponse alloc] initWithURL:request.URL
@@ -985,9 +990,13 @@ static BOOL RFIsAPIHost(NSString *host) {
                      // Reddit's own items held back from its last page: the list never ends without them.
                      NSString *kind = posts ? @"posts" : @"comments";
                      NSArray *held = RFArchiveHeldEdges(kind, username, account, profileAfter);
+                     // Within a page's span: where it starts, and Reddit's cursor for the page after it.
+                     NSDictionary *resume = RFArchiveResume(kind, username, account, profileAfter);
+                     double floor = [resume[@"floor"] doubleValue];
+                     NSString *redditNext = resume[@"cursor"];
                      void (^end)(void) = ^{
-                       NSData *last = posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, nil) : RFArchiveUserCommentsAnswer(@[], @{}, nil);
-                       finish(RFArchiveWithEdges(last, held), NO);
+                       NSData *last = posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, redditNext) : RFArchiveUserCommentsAnswer(@[], @{}, redditNext);
+                       finish(RFArchiveWithEdges(last, held) ?: last, NO);
                      };
                      void (^fail)(void) = ^{
                        if (held.count) end(); // rather than keep Reddit's own waiting on the archive
@@ -999,7 +1008,8 @@ static BOOL RFIsAPIHost(NSString *host) {
                      // With items already seen from the second the last search ended at, that second is searched
                      // again without them.
                      void (^search)(id, double, NSSet *, NSUInteger) = ^(id me, double before, NSSet *seen, NSUInteger searches) {
-                       RFArchiveFetchUserPage(kind, username, 0, seen.count ? before + 1 : before, kRFArchiveBatch, ^(NSArray *found) {
+                       RFArchiveFetchUserPage(kind, username, floor > 0 ? floor - 1 : 0, seen.count ? before + 1 : before, kRFArchiveBatch,
+                                              ^(NSArray *found) {
                          if (!found) return fail();
                          void (^again)(id, double, NSSet *, NSUInteger) = me;
                          NSArray *archived = RFArchiveUnseen(found, seen);
@@ -1008,15 +1018,18 @@ static BOOL RFIsAPIHost(NSString *host) {
                          if (!archived.count && full) return searches + 1 < kRFRecoverSearches ? again(me, before, nil, searches + 1) : end();
                          double oldest = RFArchiveOldestTime(archived);
                          NSString *next = full ? RFArchiveRecoverCursorFor(archived) : nil;
-                         NSArray *candidates = posts ? RFArchiveMissingProfilePosts(archived, [NSSet set], 0, 0)
-                                                     : RFArchiveMissingProfileComments(archived, [NSSet set], 0, 0);
-                         goneItems(archived, candidates, next, nil, ^(NSData *page, BOOL asked, BOOL failed) {
+                         // Nothing from before the span: that's the next Reddit page's.
+                         NSArray *candidates = posts ? RFArchiveMissingProfilePosts(archived, [NSSet set], floor, 0)
+                                                     : RFArchiveMissingProfileComments(archived, [NSSet set], floor, 0);
+                         NSString *pageNext = next ?: redditNext;
+                         goneItems(archived, candidates, pageNext, nil, ^(NSData *page, BOOL asked, BOOL failed) {
                            if (failed) return fail();
                            // The held items from this search's span of time go on this page too.
                            NSDictionary *due = RFArchiveDueEdges(held, next ? oldest : 0);
                            if ((page && pageCount(page)) || [due[@"due"] count]) {
-                             NSData *base = page ?: (posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, next) : RFArchiveUserCommentsAnswer(@[], @{}, next));
+                             NSData *base = page ?: (posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, pageNext) : RFArchiveUserCommentsAnswer(@[], @{}, pageNext));
                              RFArchiveHoldEdges(kind, username, account, next, due[@"rest"]);
+                             if (resume && next) RFArchiveNoteResume(kind, username, account, next, floor, redditNext);
                              return finish(RFArchiveWithEdges(base, due[@"due"]) ?: base, NO);
                            }
                            if (next && (asked || !candidates.count) && searches + 1 < kRFRecoverSearches)

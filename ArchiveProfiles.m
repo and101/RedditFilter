@@ -821,3 +821,12 @@ NSData *RFArchiveWithEdges(NSData *page, NSArray *edges) {
   }
   return [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
 }
+
+void RFArchiveNoteResume(NSString *kind, NSString *username, NSString *account, NSString *cursor, double floor, NSString *redditCursor) {
+  if (floor <= 0 || ![redditCursor isKindOfClass:NSString.class] || !redditCursor.length) return;
+  RFArchiveHoldEdges(kind, username, [NSString stringWithFormat:@"%@ resume", account ?: @""], cursor, @[ @{@"floor" : @(floor), @"cursor" : redditCursor} ]);
+}
+
+NSDictionary *RFArchiveResume(NSString *kind, NSString *username, NSString *account, NSString *cursor) {
+  return RFArchiveHeldEdges(kind, username, [NSString stringWithFormat:@"%@ resume", account ?: @""], cursor).firstObject;
+}
