@@ -285,10 +285,8 @@ static NSDictionary *RFProfileComment(NSDictionary *comment, NSDictionary *postT
       @"commentStats" : NSNull.null,
       @"content" : @{
         @"__typename" : @"Content",
-        // Marked with an italic "Recovered ·" first, as the tab has no place for a badge (it shows the
-        // start of the comment on one line, so the dot keeps the two apart).
-        @"markdown" : [@"*Recovered ·*\n\n" stringByAppendingString:markdown],
-        @"richtext" : RFArchiveRichText(markdown, @"Recovered \u00b7") ?: (id)NSNull.null,
+        @"markdown" : markdown,
+        @"richtext" : RFArchiveRichText(markdown, nil) ?: (id)NSNull.null,
         @"richtextMedia" : @[],
         @"translationInfo" : @{@"__typename" : @"TranslationInfo", @"isTranslated" : @NO, @"translatedLanguage" : NSNull.null},
       },
@@ -314,8 +312,11 @@ static NSDictionary *RFProfileComment(NSDictionary *comment, NSDictionary *postT
         @"__typename" : @"SubredditPost",
         @"id" : linkId,
         @"isNsfw" : @NO,
+        // Marked "Recovered" in the grey line under the title, after the community: the tab shows none of
+        // Reddit's own markers (flair makes it drop the comment), and the name stays for opening it.
         @"subreddit" : @{@"__typename" : @"Subreddit", @"id" : RFString(comment[@"subreddit_id"]) ?: @"", @"isQuarantined" : @NO,
-                         @"name" : subreddit, @"prefixedName" : [@"r/" stringByAppendingString:subreddit], @"tippingStatus" : NSNull.null},
+                         @"name" : subreddit, @"prefixedName" : [NSString stringWithFormat:@"r/%@ \u00b7 Recovered", subreddit],
+                         @"tippingStatus" : NSNull.null},
         @"title" : postTitles[linkId] ? RFUnescape(postTitles[linkId]) : @"",
       },
       @"score" : RFNumber(comment[@"score"]),

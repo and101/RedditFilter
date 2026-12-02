@@ -106,12 +106,13 @@ int main(void) {
     NSArray *commentEdges = commentsAnswer[@"data"][@"redditorInfoByName"][@"comments"][@"edges"];
     Check(commentEdges.count == 2, @"List the comments, without ones the archive only has deleted");
     NSDictionary *comment = commentEdges[0][@"node"];
-    Check([comment[@"id"] isEqual:@"t1_c1"] && [comment[@"content"][@"markdown"] isEqual:@"*Recovered \u00b7*\n\nHello **there**"] &&
-              [comment[@"postInfo"][@"title"] isEqual:@"Fish & chips"] && [comment[@"postInfo"][@"subreddit"][@"prefixedName"] isEqual:@"r/food"] &&
+    Check([comment[@"id"] isEqual:@"t1_c1"] && [comment[@"content"][@"markdown"] isEqual:@"Hello **there**"] &&
+              [comment[@"postInfo"][@"title"] isEqual:@"Fish & chips"] && [comment[@"postInfo"][@"subreddit"][@"prefixedName"] isEqual:@"r/food \u00b7 Recovered"] &&
+              [comment[@"postInfo"][@"subreddit"][@"name"] isEqual:@"food"] &&
               [comment[@"parent"] isEqual:(@{@"__typename" : @"Comment", @"id" : @"t1_p"})] && [comment[@"score"] isEqual:@4],
           [NSString stringWithFormat:@"Fill a comment as Reddit's Comments tab does: %@", comment]);
-    Check([comment[@"content"][@"richtext"] containsString:@"\"f\":[[1,6,5]]"] && [comment[@"content"][@"richtext"] hasPrefix:@"{\"document\":[{\"e\":\"par\",\"c\":[{\"e\":\"text\",\"t\":\"Recovered"],
-          [NSString stringWithFormat:@"Give the comment rich text, after a Recovered label: %@", comment[@"content"][@"richtext"]]);
+    Check([comment[@"content"][@"richtext"] containsString:@"\"f\":[[1,6,5]]"] && ![comment[@"content"][@"richtext"] containsString:@"Recovered"],
+          [NSString stringWithFormat:@"Give the comment rich text, with nothing added: %@", comment[@"content"][@"richtext"]]);
     Check(comment[@"authorFlair"] == NSNull.null, @"Give comments no flair (the Comments tab drops comments with it)");
     Check([commentEdges[1][@"node"][@"parent"][@"__typename"] isEqual:@"SubredditPost"] &&
               [commentEdges[1][@"node"][@"postInfo"][@"title"] isEqual:@""],
