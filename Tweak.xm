@@ -857,6 +857,12 @@ static BOOL RFIsAPIHost(NSString *host) {
           [[session dataTaskWithRequest:RFOwnRequest(lookup)
                       completionHandler:^(NSData *lookupData, NSURLResponse *lookupResponse, NSError *lookupError) {
                         BOOL ok = RFIsOK(lookupResponse, lookupError);
+                        // An answer without the list (such as Reddit no longer knowing the request) says nothing.
+                        id lookupJSON = ok && lookupData.length ? [NSJSONSerialization JSONObjectWithData:lookupData options:0 error:NULL] : nil;
+                        id list = [lookupJSON isKindOfClass:NSDictionary.class] && [lookupJSON[@"data"] isKindOfClass:NSDictionary.class]
+                                      ? lookupJSON[@"data"][posts ? @"postsInfoByIds" : @"commentsByIds"]
+                                      : nil;
+                        ok = ok && [list isKindOfClass:NSArray.class];
                         NSSet *gone = !ok    ? nil
                                       : posts ? RFArchiveGonePosts(lookupData, candidates, archived)
                                               : RFArchiveGoneComments(lookupData, candidates, archived);
