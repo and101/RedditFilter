@@ -108,12 +108,51 @@ int main(void) {
     NSData *noDeferData = [NSJSONSerialization dataWithJSONObject:noDefer options:0 error:NULL];
     Check(RFFilteredResponseData(noDeferData, @"GetAllExperimentVariants", ads) == nil, @"Leave other experiments untouched");
     NSDictionary *cache = @{@"metadata": @{@"identifier": @"t2_x"}, @"variants": @[deferVariant, otherVariant]};
-    NSData *cleaned = RFCachedExperimentsWithoutAdLeaks([NSJSONSerialization dataWithJSONObject:cache options:0 error:NULL]);
+    NSData *cleaned = RFCachedExperimentsForPrefs([NSJSONSerialization dataWithJSONObject:cache options:0 error:NULL], ads);
     NSDictionary *cleanedCache = [NSJSONSerialization JSONObjectWithData:cleaned options:0 error:NULL];
     Check([cleanedCache[@"variants"] isEqual:@[otherVariant]] && [cleanedCache[@"metadata"] isEqual:cache[@"metadata"]],
           @"Clean the cached experiments file");
-    Check(RFCachedExperimentsWithoutAdLeaks(cleaned) == nil, @"Leave a clean cache alone");
-    Check(RFCachedExperimentsWithoutAdLeaks([@"not json" dataUsingEncoding:NSUTF8StringEncoding]) == nil, @"Ignore unreadable caches");
+    Check(RFCachedExperimentsForPrefs(cleaned, ads) == nil, @"Leave a clean cache alone");
+    Check(RFCachedExperimentsForPrefs([@"not json" dataUsingEncoding:NSUTF8StringEncoding], ads) == nil, @"Ignore unreadable caches");
+
+    // Following sort: Reddit's own sort menu, behind an experiment.
+    RFPrefs sorting = {0};
+    sorting.followingSort = YES;
+    NSArray *sortVariants = Filter(experiments, @"GetAllExperimentVariants", sorting)[@"data"][@"experimentVariants"];
+    Check(sortVariants.count == 3 && [sortVariants[2][@"experimentName"] isEqual:@"ios_for_you_following_sort_dropdown"] &&
+          [sortVariants[2][@"name"] isEqual:@"enabled"], @"Add the Following sort experiment");
+    NSDictionary *sortControl = @{@"data": @{@"experimentVariants": @[@{@"experimentName": @"ios_for_you_following_sort_dropdown",
+                                                                        @"id": @"7", @"name": @"control_1", @"version": @"3"}]}};
+    NSDictionary *sortSwitched = Filter(sortControl, @"GetAllExperimentVariants", sorting)[@"data"][@"experimentVariants"][0];
+    Check([sortSwitched isEqual:(@{@"experimentName": @"ios_for_you_following_sort_dropdown", @"id": @"7", @"name": @"enabled",
+                                  @"version": @"3"})], @"Switch the account into the sort menu's variant");
+    Check([Filter(experiments, @"GetAllExperimentVariants", nsfw) isEqual:experiments], @"Leave experiments alone with Following sort off");
+    NSDictionary *sortCache = [NSJSONSerialization JSONObjectWithData:RFCachedExperimentsForPrefs([NSJSONSerialization dataWithJSONObject:cache options:0 error:NULL], sorting) options:0 error:NULL];
+    Check([[sortCache[@"variants"] valueForKey:@"experimentName"] isEqual:(@[@"ios_home_feed_defer_query", @"ios_home_feed_evo", @"ios_for_you_following_sort_dropdown"])],
+          @"Add the sort experiment to the cache, keeping the rest with ads allowed");
+    NSDictionary *addedCache = @{@"variants": sortCache[@"variants"]};
+    NSDictionary *offCache = [NSJSONSerialization JSONObjectWithData:RFCachedExperimentsForPrefs([NSJSONSerialization dataWithJSONObject:addedCache options:0 error:NULL], nsfw) options:0 error:NULL];
+    Check([[offCache[@"variants"] valueForKey:@"experimentName"] isEqual:(@[@"ios_home_feed_defer_query", @"ios_home_feed_evo"])],
+          @"Take the added sort experiment out of the cache when turned off");
+    Check(RFFilteredResponseData([NSJSONSerialization dataWithJSONObject:sortControl options:0 error:NULL], @"GetAllExperimentVariants", nsfw) == nil,
+          @"Leave the server's own sort experiment alone when turned off");
+    // On, then off: the app's cache still has the server's variant switched to "enabled".
+    NSDictionary *switchedCache = @{@"variants": @[sortSwitched]};
+    NSDictionary *restoredCache = [NSJSONSerialization JSONObjectWithData:RFCachedExperimentsForPrefs([NSJSONSerialization dataWithJSONObject:switchedCache options:0 error:NULL], nsfw) options:0 error:NULL];
+    Check([restoredCache[@"variants"][0][@"name"] isEqual:@"control_1"] && [restoredCache[@"variants"][0][@"id"] isEqual:@"7"],
+          @"Put the server's own sort variant back in the cache when turned off");
+    Check(RFCachedExperimentsForPrefs([NSJSONSerialization dataWithJSONObject:switchedCache options:0 error:NULL], nsfw) == nil,
+          @"Put it back only once (a later \"enabled\" is the server's own)");
+    NSMutableURLRequest *followingRequest2 = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]];
+    followingRequest2.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"operationName": @"FollowingFeed", @"variables": @{@"sort": @"NEW", @"after": @"x"}} options:0 error:NULL];
+    NSDictionary *topVars = [NSJSONSerialization JSONObjectWithData:RFFeedRequestInSort(followingRequest2, @"TOP", @"WEEK").HTTPBody options:0 error:NULL][@"variables"];
+    Check([topVars isEqual:(@{@"sort": @"TOP", @"time": @"WEEK", @"after": @"x"})], @"Ask Following for Top this week");
+    NSMutableURLRequest *timedRequest = [followingRequest2 mutableCopy];
+    timedRequest.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"variables": @{@"sort": @"TOP", @"time": @"DAY"}} options:0 error:NULL];
+    NSDictionary *hotVars = [NSJSONSerialization JSONObjectWithData:RFFeedRequestInSort(timedRequest, @"HOT", nil).HTTPBody options:0 error:NULL][@"variables"];
+    Check([hotVars isEqual:(@{@"sort": @"HOT"})], @"Ask Following for Hot, without a time range");
+    Check(RFFeedRequestInSort([NSURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]], @"TOP", @"WEEK") == nil,
+          @"Leave a request without a body alone");
 
     NSArray *cards = @[
       Card(@{@"__typename": @"IndicatorsCell", @"indicators": @[@"NSFW"]}),

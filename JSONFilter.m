@@ -35,7 +35,7 @@ static id RFValueAtPath(id root, NSString *path) {
 
 BOOL RFPrefsAnyEnabled(RFPrefs p) {
   return p.promoted || p.recommended || p.nsfw || p.awards || p.scores || p.automod || p.videosForYou || p.extraCards || p.keywords ||
-         p.redgifsDirect;
+         p.redgifsDirect || p.followingSort;
 }
 
 #pragma mark - Counting what's hidden
@@ -725,30 +725,98 @@ static NSSet<NSString *> *RFAdLeakExperiments(void) {
   return set;
 }
 
-// Removes those experiments from a list of variants: the app then treats them as not assigned.
-static BOOL RFDropAdLeakExperiments(NSMutableDictionary *container, NSString *key) {
+// Following sort: Reddit's own Best/New menu on the Following tab, which it only shows to accounts in
+// this experiment. Given to the account here, as the server would.
+static NSString *const kRFFollowingSortExperiment = @"ios_for_you_following_sort_dropdown";
+static NSString *const kRFFollowingSortVariant = @"enabled";
+static NSString *const kRFAddedVariantId = @"0"; // marks a variant RedditFilter added, not the server
+// The server's own variant RedditFilter switched to "enabled" ({"id", "name"}), so turning the switch off
+// can put it back in the app's cache before the server's next answer does.
+static NSString *const kRFSwitchedSortVariantKey = @"RFSwitchedFollowingSortVariant";
+
+// Edits a list of variants for the settings: drops the ad-leaking experiments (the app then treats
+// them as not assigned) and, with Following sort on, puts the account in the sort menu's experiment.
+// With it off, takes out the variant added here, and puts back the server's own if it was switched.
+static BOOL RFAdjustExperiments(NSMutableDictionary *container, NSString *key, RFPrefs prefs) {
   NSArray *variants = RFArray(container[key]);
   if (!variants) return NO;
-  NSArray *kept = [variants filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id item, NSDictionary *b) {
-    return ![RFAdLeakExperiments() containsObject:RFString(RFDict(item)[@"experimentName"]) ?: @""];
-  }]];
-  if (kept.count == variants.count) return NO;
+  NSMutableArray *kept = [NSMutableArray arrayWithCapacity:variants.count + 1];
+  BOOL changed = NO, hasSort = NO;
+  for (__strong id item in variants) {
+    NSString *name = RFString(RFDict(item)[@"experimentName"]) ?: @"";
+    if (prefs.promoted && [RFAdLeakExperiments() containsObject:name]) {
+      changed = YES;
+      continue;
+    }
+    if (!prefs.followingSort && [name isEqualToString:kRFFollowingSortExperiment]) {
+      NSString *identifier = RFString(RFDict(item)[@"id"]);
+      if ([identifier isEqualToString:kRFAddedVariantId]) {
+        changed = YES;
+        continue;
+      }
+      NSDictionary *switched = RFDict([NSUserDefaults.standardUserDefaults dictionaryForKey:kRFSwitchedSortVariantKey]);
+      if (identifier && [RFString(switched[@"id"]) isEqualToString:identifier] && RFString(switched[@"name"]) &&
+          [RFString(RFDict(item)[@"name"]) isEqualToString:kRFFollowingSortVariant]) {
+        NSMutableDictionary *variant = [RFDict(item) mutableCopy];
+        variant[@"name"] = switched[@"name"];
+        item = variant;
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:kRFSwitchedSortVariantKey];
+        changed = YES;
+      }
+    }
+    if (prefs.followingSort && [name isEqualToString:kRFFollowingSortExperiment]) {
+      hasSort = YES;
+      NSString *original = RFString(RFDict(item)[@"name"]), *identifier = RFString(RFDict(item)[@"id"]);
+      if (![original isEqualToString:kRFFollowingSortVariant]) {
+        if (original && identifier && ![identifier isEqualToString:kRFAddedVariantId])
+          [NSUserDefaults.standardUserDefaults setObject:@{@"id" : identifier, @"name" : original} forKey:kRFSwitchedSortVariantKey];
+        NSMutableDictionary *variant = [RFDict(item) mutableCopy];
+        variant[@"name"] = kRFFollowingSortVariant;
+        item = variant;
+        changed = YES;
+      }
+    }
+    [kept addObject:item];
+  }
+  if (prefs.followingSort && !hasSort) {
+    [kept addObject:@{@"experimentName": kRFFollowingSortExperiment, @"id": kRFAddedVariantId, @"name": kRFFollowingSortVariant,
+                      @"version": @"1"}];
+    changed = YES;
+  }
+  if (!changed) return NO;
   container[key] = kept;
   return YES;
 }
 
-NSData *RFCachedExperimentsWithoutAdLeaks(NSData *data) {
+NSURLRequest *RFFeedRequestInSort(NSURLRequest *request, NSString *sort, NSString *time) {
+  if (!request.HTTPBody.length || !sort.length) return nil;
+  NSMutableDictionary *body = RFMutableDict([NSJSONSerialization JSONObjectWithData:request.HTTPBody
+                                                                            options:NSJSONReadingMutableContainers
+                                                                              error:NULL]);
+  NSMutableDictionary *variables = RFMutableDict(body[@"variables"]);
+  if (!variables) return nil;
+  variables[@"sort"] = sort;
+  if (time.length) variables[@"time"] = time;
+  else [variables removeObjectForKey:@"time"];
+  NSData *data = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
+  if (!data) return nil;
+  NSMutableURLRequest *changed = [request mutableCopy];
+  changed.HTTPBody = data;
+  return changed;
+}
+
+NSData *RFCachedExperimentsForPrefs(NSData *data, RFPrefs prefs) {
   if (!data.length) return nil;
   NSMutableDictionary *json = RFMutableDict([NSJSONSerialization JSONObjectWithData:data
                                                                             options:NSJSONReadingMutableContainers
                                                                               error:NULL]);
-  if (!RFDropAdLeakExperiments(json, @"variants")) return nil;
+  if (!RFAdjustExperiments(json, @"variants", prefs)) return nil;
   return [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
 }
 
 static BOOL RFFilterResponse(NSMutableDictionary *json, NSDictionary *payload, NSString *op, const RFContext *ctx) {
   if ([op isEqualToString:@"GetAllExperimentVariants"])
-    return ctx->prefs.promoted && RFDropAdLeakExperiments(RFMutableDict(payload), @"experimentVariants");
+    return RFAdjustExperiments(RFMutableDict(payload), @"experimentVariants", ctx->prefs);
   for (size_t i = 0; i < sizeof(kFastPaths) / sizeof(kFastPaths[0]); i++) {
     const RFFastPath *fast = &kFastPaths[i];
     if (![op isEqualToString:fast->operation]) continue;

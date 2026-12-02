@@ -22,6 +22,7 @@ typedef struct {
   BOOL redgifsHD; // prefer the larger HD file
   BOOL redgifsHDWiFiOnly; // keep HD for Wi-Fi, rather than mobile data or Low Data Mode
   BOOL cleanShareLinks; // share plain links instead of Reddit's /s/ links tied to the account
+  BOOL followingSort; // turn on Reddit's own sort menu on the Following tab (an experiment)
 } RFPrefs;
 
 #ifdef __cplusplus
@@ -59,15 +60,20 @@ BOOL RFIsTrackerURL(NSURL *url);
 // shorten, without tracking. Returns nil if the request isn't one RedditFilter recognises.
 NSData *RFLocalShareURLResponse(NSURLRequest *request);
 
+// Sort Following: the same feed request asked for in another sort ("HOT", "TOP") and time ("WEEK",
+// "ALL" and so on; nil leaves it out). nil if the request has no variables to change.
+NSURLRequest *RFFeedRequestInSort(NSURLRequest *request, NSString *sort, NSString *time);
+
 // Filters a GraphQL response. Returns the new response bytes, or nil when the
 // response was left untouched (not JSON, ignored operation, nothing to change),
 // in which case the caller should pass the original data through.
 NSData *RFFilteredResponseData(NSData *data, NSString *operationName, RFPrefs prefs);
 
-// Reddit's cached copy of its experiments (an ExperimentVariants file), minus the ones that make the
-// app load ads where the filter can't see them. The app reads it at launch, before it fetches fresh
-// ones (which RFFilteredResponseData cleans). Returns nil if nothing changed.
-NSData *RFCachedExperimentsWithoutAdLeaks(NSData *data);
+// Reddit's cached copy of its experiments (an ExperimentVariants file), edited as the fresh ones are
+// in RFFilteredResponseData: without the ones that make the app load ads where the filter can't see
+// them (promoted), and with the Following sort menu's experiment (followingSort). The app reads it at
+// launch, before it fetches fresh ones. Returns nil if nothing changed.
+NSData *RFCachedExperimentsForPrefs(NSData *data, RFPrefs prefs);
 
 // Feed cards only carry the first 300 characters of a post's text. Returns a request for the full
 // posts on a feed page (the one the app itself makes after showing the page), or nil when there are

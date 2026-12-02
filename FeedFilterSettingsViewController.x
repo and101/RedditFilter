@@ -34,7 +34,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFAwards, RFScores, RFColoured, RFApollo, RFKeywordComments, RFKeywordReplies,
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
-  RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts,
+  RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFFollowingSort,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -99,6 +99,8 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/home,icon_home", NO},
     {kRedditFilterSwipePosts, @"Swipe posts", @"Upvote, downvote or save from a feed",
      @"rpl3/swipeLeft,rpl3/upvote,icon_upvote", NO},
+    {kRedditFilterFollowingSort, @"Sort Following", @"Sort by Hot, Top and more",
+     @"rpl3/sort,icon_sort", NO},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;
@@ -525,7 +527,7 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
     case RFSectionRestoreOptions: return @[@(RFRestoreAfterSwipe)]; // then the Restore for row
     case RFSectionRedgifs: return @[@(RFDirect), @(RFSD), @(RFMobileSD)];
     case RFSectionPrivacy: return @[@(RFCleanShare), @(RFBlockTrackers)];
-    case RFSectionHome: return @[@(RFStartFollowing)];
+    case RFSectionHome: return @[@(RFStartFollowing), @(RFFollowingSort)];
     case RFSectionPostSwipe: return @[@(RFSwipePosts)];
     case RFSectionSwipeHaptics: return @[@(RFHaptics)];
     default: return @[];
@@ -644,7 +646,9 @@ static NSString *RFFooterText(id settings, NSInteger section) {
       return @"Use Reddit for a minute, then share the report. Nothing leaves your device unless you copy or share "
              @"it. Results are cleared when Reddit closes or you turn off \"Diagnostics\".";
     case RFSectionAbout: return @"Based on original work by level3tjg and NicholasBly.";
-    case RFSectionHome: return @"Reddit opens Home on the tab you last used. This opens it on Following every time.";
+    case RFSectionHome:
+      return @"Reddit opens Home on the tab you last used. \"Start on Following\" opens it on Following every time.\n\n"
+             @"Restart Reddit after changing \"Sort Following\".";
     case RFSectionPrivacy:
       return @"Reddit's share links (…/s/…) are tied to your account, so Reddit can link everyone who opens one back "
              @"to you. \"Clean share links\" shares the plain link instead.\n\n\"Block trackers\" stops known "
@@ -1284,6 +1288,11 @@ static void RFKeepTableInSheet(UITableView *table) {
   // It's removed at launch, but the running app has already read it.
   if (filterOn && [row->key isEqualToString:kRedditFilterPromoted] && RFCleanCachedExperiments())
     RFShowRestartAlert(self);
+  // The sort menu comes from an experiment too, which Reddit reads at launch.
+  if ([row->key isEqualToString:kRedditFilterFollowingSort]) {
+    RFCleanCachedExperiments();
+    RFShowRestartAlert(self);
+  }
 
   // Show or hide the checks below the Diagnostics switch.
   // (A plain reload: an animated section reload lays the new footer out too wide.)
