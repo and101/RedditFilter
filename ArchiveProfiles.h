@@ -68,13 +68,38 @@ NSSet<NSString *> *RFArchiveGonePosts(NSData *details, NSArray<NSString *> *cand
 // filtered) put back in date order. nil if nothing changed.
 NSData *RFArchiveProfileWithRecovered(NSData *data, NSData *cards);
 
-// Where each page of a profile ended, so the next page's search starts there and nothing between two
-// pages is missed: noted with the cursor Reddit gave for the next page, and read back with the cursor
-// that page is asked for with. 0 when unknown.
-void RFArchiveNotePageBoundary(NSString *username, NSString *account, NSString *nextCursor, double oldest);
-double RFArchivePageBoundary(NSString *username, NSString *account, NSString *cursor);
+// Where each page of a profile's tab (kind "posts" or "comments") ended, so the next page's search
+// starts there and nothing between two pages is missed: noted with the cursor Reddit gave for the next
+// page, and read back with the cursor that page is asked for with. 0 when unknown.
+void RFArchiveNotePageBoundary(NSString *kind, NSString *username, NSString *account, NSString *nextCursor, double oldest);
+double RFArchivePageBoundary(NSString *kind, NSString *username, NSString *account, NSString *cursor);
 // The cursor for the next page in a Posts answer, or nil.
 NSString *RFArchiveNextCursor(NSData *data);
+
+// Deleted and removed comments on profiles, the same way: the comments on a page of a profile's
+// Comments answer (UserComments) and the span of time they cover, as {"comments": set of "t1_…",
+// "oldest": seconds, "newest": seconds, "hasNextPage": bool, "endCursor": cursor or missing}. A page
+// with no comments and no next page gives an empty set and 0 for both times (everything is missing
+// from it). nil for anything else, such as a profile Reddit can't show.
+NSDictionary *RFArchiveCommentsPageSpan(NSData *data);
+
+// The archived comments within that span that aren't on the page, as "t1_…".
+NSArray<NSString *> *RFArchiveMissingProfileComments(NSArray<NSDictionary *> *archived, NSSet<NSString *> *shown, double oldest,
+                                                     double newest);
+
+// RFArchiveCommentsByIdsRequest asks Reddit about comments by id (LiveCommentsByIds, which the app has
+// but doesn't ask with itself, so the request is built here), signed in as signedIn (any of the app's
+// GraphQL requests). nil without ids. At most 100.
+NSURLRequest *RFArchiveCommentsByIdsRequest(NSURLRequest *signedIn, NSArray<NSString *> *ids);
+
+// Of the candidates, the ones Reddit's answer to that request shows are gone: removed (by anyone,
+// including their author) or without an author. One missing from the answer counts only when the
+// archive's copy says it was removed or deleted later. Nothing without an answer.
+NSSet<NSString *> *RFArchiveGoneComments(NSData *answer, NSArray<NSString *> *candidates, NSArray<NSDictionary *> *archived);
+
+// The page with the comments of `recovered` (a Comments answer made by RFArchiveUserCommentsAnswer,
+// and filtered) put back in date order. nil if nothing changed.
+NSData *RFArchiveCommentsWithRecovered(NSData *data, NSData *recovered);
 
 #ifdef __cplusplus
 }

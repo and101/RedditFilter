@@ -479,20 +479,20 @@ static NSMutableDictionary<NSString *, NSNumber *> *RFPageBoundaries(void) {
   return boundaries;
 }
 
-void RFArchiveNotePageBoundary(NSString *username, NSString *account, NSString *nextCursor, double oldest) {
+void RFArchiveNotePageBoundary(NSString *kind, NSString *username, NSString *account, NSString *nextCursor, double oldest) {
   NSString *key = RFHiddenProfileKey(username, account);
   if (!key || ![nextCursor isKindOfClass:NSString.class] || !nextCursor.length || oldest <= 0) return;
   @synchronized(RFPageBoundaries()) {
     if (RFPageBoundaries().count > 200) [RFPageBoundaries() removeAllObjects];
-    RFPageBoundaries()[[key stringByAppendingFormat:@" %@", nextCursor]] = @(oldest);
+    RFPageBoundaries()[[key stringByAppendingFormat:@" %@ %@", kind ?: @"", nextCursor]] = @(oldest);
   }
 }
 
-double RFArchivePageBoundary(NSString *username, NSString *account, NSString *cursor) {
+double RFArchivePageBoundary(NSString *kind, NSString *username, NSString *account, NSString *cursor) {
   NSString *key = RFHiddenProfileKey(username, account);
   if (!key || ![cursor isKindOfClass:NSString.class] || !cursor.length) return 0;
   @synchronized(RFPageBoundaries()) {
-    return [RFPageBoundaries()[[key stringByAppendingFormat:@" %@", cursor]] doubleValue];
+    return [RFPageBoundaries()[[key stringByAppendingFormat:@" %@ %@", kind ?: @"", cursor]] doubleValue];
   }
 }
 
@@ -503,4 +503,144 @@ NSString *RFArchiveNextCursor(NSData *data) {
   info = [info isKindOfClass:NSDictionary.class] ? info[@"elements"] : nil;
   info = [info isKindOfClass:NSDictionary.class] ? info[@"pageInfo"] : nil;
   return [info isKindOfClass:NSDictionary.class] ? RFString(info[@"endCursor"]) : nil;
+}
+
+#pragma mark - Deleted comments on profiles
+
+// The Comments answer's connection ({edges, pageInfo}), or nil.
+static NSDictionary *RFCommentsConnection(id json) {
+  id comments = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+  comments = [comments isKindOfClass:NSDictionary.class] ? comments[@"redditorInfoByName"] : nil;
+  comments = [comments isKindOfClass:NSDictionary.class] ? comments[@"comments"] : nil;
+  return [comments isKindOfClass:NSDictionary.class] && [comments[@"edges"] isKindOfClass:NSArray.class] ? comments : nil;
+}
+
+// A comment's id ("t1_…") and time, or nil.
+static NSString *RFEdgeComment(id edge, double *time) {
+  NSDictionary *node = [edge isKindOfClass:NSDictionary.class] ? edge[@"node"] : nil;
+  NSString *name = [node isKindOfClass:NSDictionary.class] ? RFString(node[@"id"]) : nil;
+  if (![name hasPrefix:@"t1_"]) return nil;
+  if (time) *time = RFTime(node[@"createdAt"]);
+  return name;
+}
+
+NSDictionary *RFArchiveCommentsPageSpan(NSData *data) {
+  NSDictionary *connection = data.length ? RFCommentsConnection([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]) : nil;
+  if (!connection) return nil;
+  NSMutableSet *comments = [NSMutableSet set];
+  double oldest = 0, newest = 0;
+  for (id edge in connection[@"edges"]) {
+    double time = 0;
+    NSString *name = RFEdgeComment(edge, &time);
+    if (!name) continue;
+    [comments addObject:name];
+    if (time > 0 && (oldest == 0 || time < oldest)) oldest = time;
+    if (time > newest) newest = time;
+  }
+  NSDictionary *pageInfo = [connection[@"pageInfo"] isKindOfClass:NSDictionary.class] ? connection[@"pageInfo"] : nil;
+  BOOL more = [pageInfo[@"hasNextPage"] isEqual:@YES];
+  // Comments without times can't be placed; an empty page can only be the end.
+  if (comments.count ? oldest == 0 : more) return nil;
+  NSMutableDictionary *span = [@{@"comments" : comments, @"oldest" : @(oldest), @"newest" : @(newest), @"hasNextPage" : @(more)} mutableCopy];
+  if (RFString(pageInfo[@"endCursor"]).length) span[@"endCursor"] = pageInfo[@"endCursor"];
+  return span;
+}
+
+NSArray<NSString *> *RFArchiveMissingProfileComments(NSArray<NSDictionary *> *archived, NSSet<NSString *> *shown, double oldest,
+                                                     double newest) {
+  NSMutableOrderedSet *missing = [NSMutableOrderedSet orderedSet];
+  for (NSDictionary *comment in archived) {
+    if (![comment isKindOfClass:NSDictionary.class]) continue;
+    NSString *identifier = RFString(comment[@"id"]);
+    double created = [comment[@"created_utc"] respondsToSelector:@selector(doubleValue)] ? [comment[@"created_utc"] doubleValue] : 0;
+    if (!identifier.length || created < oldest || (newest > 0 && created > newest)) continue;
+    NSString *name = [@"t1_" stringByAppendingString:identifier];
+    if (![shown containsObject:name]) [missing addObject:name];
+  }
+  return missing.array;
+}
+
+// LiveCommentsByIds, as Reddit 2026.46 knows it (tests/reddit-contract.txt checks a new build still has it).
+static NSString *const kRFCommentsByIdsOperation = @"LiveCommentsByIds";
+static NSString *const kRFCommentsByIdsHash = @"ac73b4e003cdc6735a507f74e10f34e5065e26b1a0c20e4b113acd05e491141b";
+
+NSURLRequest *RFArchiveCommentsByIdsRequest(NSURLRequest *signedIn, NSArray<NSString *> *ids) {
+  if (!signedIn || !ids.count) return nil;
+  if (ids.count > 100) ids = [ids subarrayWithRange:NSMakeRange(0, 100)];
+  NSDictionary *body = @{
+    @"operationName" : kRFCommentsByIdsOperation,
+    @"variables" : @{@"ids" : ids},
+    @"extensions" : @{@"persistedQuery" : @{@"version" : @1, @"sha256Hash" : kRFCommentsByIdsHash}},
+  };
+  NSData *data = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
+  if (!data) return nil;
+  NSMutableURLRequest *request = [signedIn mutableCopy];
+  request.HTTPMethod = @"POST";
+  request.HTTPBody = data;
+  // The login headers stay; the Apollo labels are this operation's.
+  NSMutableDictionary *headers = [request.allHTTPHeaderFields mutableCopy] ?: [NSMutableDictionary dictionary];
+  for (NSString *name in request.allHTTPHeaderFields)
+    if ([name.uppercaseString hasPrefix:@"X-APOLLO-"]) [headers removeObjectForKey:name];
+  headers[@"X-APOLLO-OPERATION-NAME"] = kRFCommentsByIdsOperation;
+  headers[@"X-APOLLO-OPERATION-ID"] = kRFCommentsByIdsHash;
+  headers[@"Content-Length"] = [NSString stringWithFormat:@"%lu", (unsigned long)data.length];
+  request.allHTTPHeaderFields = headers;
+  return request;
+}
+
+NSSet<NSString *> *RFArchiveGoneComments(NSData *answer, NSArray<NSString *> *candidates, NSArray<NSDictionary *> *archived) {
+  id json = answer.length ? [NSJSONSerialization JSONObjectWithData:answer options:0 error:NULL] : nil;
+  id comments = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+  comments = [comments isKindOfClass:NSDictionary.class] ? comments[@"commentsByIds"] : nil;
+  // No answer (Reddit says "persisted query not found" with data null when it no longer knows the
+  // request): nothing is known to be gone.
+  if (![comments isKindOfClass:NSArray.class]) return [NSSet set];
+  NSSet *wanted = [NSSet setWithArray:candidates];
+  NSMutableSet *gone = [NSMutableSet set], *answered = [NSMutableSet set];
+  for (id comment in comments) {
+    NSString *name = [comment isKindOfClass:NSDictionary.class] ? RFString(comment[@"id"]) : nil;
+    if (![wanted containsObject:name]) continue;
+    [answered addObject:name];
+    // Anything else on the page's span was left out for another reason (such as a community Reddit
+    // doesn't show here), so it isn't brought back.
+    if ([comment[@"removedByCategory"] isKindOfClass:NSString.class] || [comment[@"isRemoved"] isEqual:@YES] ||
+        comment[@"authorInfo"] == NSNull.null)
+      [gone addObject:name];
+  }
+  for (NSDictionary *comment in archived) {
+    NSString *identifier = [comment isKindOfClass:NSDictionary.class] ? RFString(comment[@"id"]) : nil;
+    NSString *name = identifier ? [@"t1_" stringByAppendingString:identifier] : nil;
+    if (name && [wanted containsObject:name] && ![answered containsObject:name] && RFArchiveSawRemoved(comment)) [gone addObject:name];
+  }
+  return gone;
+}
+
+NSData *RFArchiveCommentsWithRecovered(NSData *data, NSData *recovered) {
+  if (!data.length || !recovered.length) return nil;
+  NSMutableDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
+  NSMutableArray *edges = RFCommentsConnection(json)[@"edges"];
+  NSArray *added = RFCommentsConnection([NSJSONSerialization JSONObjectWithData:recovered options:0 error:NULL])[@"edges"];
+  if (![edges isKindOfClass:NSMutableArray.class] || !added.count) return nil;
+  BOOL changed = NO;
+  // Each goes before the first comment on the page that's older, so the page stays newest first.
+  for (id edge in added) {
+    double created = 0;
+    NSString *name = RFEdgeComment(edge, &created);
+    if (!name) continue;
+    NSUInteger at = edges.count;
+    BOOL already = NO;
+    for (NSUInteger i = 0; i < edges.count; i++) {
+      double time = 0;
+      NSString *other = RFEdgeComment(edges[i], &time);
+      if ([other isEqualToString:name]) {
+        already = YES;
+        break;
+      }
+      if (other && time > 0 && time < created && at == edges.count) at = i;
+    }
+    if (already) continue;
+    [edges insertObject:edge atIndex:at];
+    changed = YES;
+  }
+  return changed ? [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL] : nil;
 }

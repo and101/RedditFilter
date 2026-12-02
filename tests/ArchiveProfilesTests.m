@@ -181,13 +181,106 @@ int main(void) {
           @"Skip details that aren't posts");
 
     // Page boundaries
-    RFArchiveNotePageBoundary(@"Someone", @"t2_me", @"cursor2", 1700000000);
-    Check(RFArchivePageBoundary(@"someone", @"t2_me", @"cursor2") == 1700000000, @"Remember where a page ended, for the next one");
-    Check(RFArchivePageBoundary(@"someone", @"t2_me", @"cursor3") == 0 && RFArchivePageBoundary(@"someone", @"t2_other", @"cursor2") == 0 &&
-              RFArchivePageBoundary(@"someone", @"t2_me", nil) == 0,
+    RFArchiveNotePageBoundary(@"posts", @"Someone", @"t2_me", @"cursor2", 1700000000);
+    Check(RFArchivePageBoundary(@"posts", @"someone", @"t2_me", @"cursor2") == 1700000000, @"Remember where a page ended, for the next one");
+    Check(RFArchivePageBoundary(@"posts", @"someone", @"t2_me", @"cursor3") == 0 && RFArchivePageBoundary(@"posts", @"someone", @"t2_other", @"cursor2") == 0 &&
+              RFArchivePageBoundary(@"posts", @"someone", @"t2_me", nil) == 0,
           @"Know no boundary for another page or account");
     Check([RFArchiveMissingProfilePosts(archived, span[@"posts"], 0, 1700438400) containsObject:@"t3_older"],
           @"On the last page, look for missing posts older than the page too");
+    Check(RFArchivePageBoundary(@"comments", @"someone", @"t2_me", @"cursor2") == 0, @"Keep the Posts and Comments tabs' boundaries apart");
+
+    // Deleted and removed comments on profiles
+    NSDictionary *(^commentNode)(NSString *, NSString *) = ^NSDictionary *(NSString *name, NSString *createdAt) {
+      return @{@"node" : @{@"__typename" : @"Comment", @"id" : name, @"createdAt" : createdAt}};
+    };
+    NSDictionary *(^commentsPageAnswer)(NSArray *, NSDictionary *) = ^NSDictionary *(NSArray *edges, NSDictionary *pageInfo) {
+      return @{@"data" : @{@"redditorInfoByName" : @{@"__typename" : @"Redditor", @"comments" : @{@"edges" : edges, @"pageInfo" : pageInfo}}}};
+    };
+    NSData *commentsPage = JSON(commentsPageAnswer(@[ commentNode(@"t1_new", @"2023-11-20T00:00:00.000000+0000"),
+                                                  commentNode(@"t1_old", @"2023-11-10T00:00:00.000000+0000") ],
+                                               @{@"hasNextPage" : @YES, @"endCursor" : @"c2"}));
+    NSDictionary *commentSpan = RFArchiveCommentsPageSpan(commentsPage);
+    Check([commentSpan[@"comments"] isEqual:([NSSet setWithArray:@[ @"t1_new", @"t1_old" ]])] && [commentSpan[@"oldest"] isEqual:@1699574400] &&
+              [commentSpan[@"newest"] isEqual:@1700438400] && [commentSpan[@"hasNextPage"] isEqual:@YES] &&
+              [commentSpan[@"endCursor"] isEqual:@"c2"],
+          [NSString stringWithFormat:@"Read a Comments page's comments, the time they span and its cursor: %@", commentSpan]);
+    NSDictionary *emptySpan = RFArchiveCommentsPageSpan(JSON(commentsPageAnswer(@[], @{@"hasNextPage" : @NO, @"endCursor" : NSNull.null})));
+    Check([emptySpan[@"comments"] count] == 0 && [emptySpan[@"oldest"] isEqual:@0] && [emptySpan[@"hasNextPage"] isEqual:@NO] &&
+              !emptySpan[@"endCursor"],
+          @"Treat an empty last page as missing everything");
+    Check(RFArchiveCommentsPageSpan(JSON(@{@"data" : @{@"redditorInfoByName" : @{@"__typename" : @"UnavailableRedditor"}}})) == nil &&
+              RFArchiveCommentsPageSpan(JSON(commentsPageAnswer(@[], @{@"hasNextPage" : @YES}))) == nil &&
+              RFArchiveCommentsPageSpan(nil) == nil,
+          @"See no span for a profile Reddit can't show, or an empty page with more after it");
+    NSArray *archivedComments = @[
+      @{@"id" : @"newer", @"body" : @"Newer than the page", @"created_utc" : @1700500000, @"link_id" : @"t3_p1", @"author" : @"someone"},
+      @{@"id" : @"new", @"body" : @"On the page", @"created_utc" : @1700438400, @"link_id" : @"t3_p1"},
+      @{@"id" : @"between", @"body" : @"Between", @"created_utc" : @1700000000, @"link_id" : @"t3_p2", @"author" : @"someone",
+        @"_meta" : @{@"was_deleted_later" : @YES}},
+      @{@"id" : @"older", @"body" : @"Older than the page", @"created_utc" : @1600000000, @"link_id" : @"t3_p2"},
+    ];
+    Check([RFArchiveMissingProfileComments(archivedComments, commentSpan[@"comments"], 1699574400, 0) isEqual:(@[ @"t1_newer", @"t1_between" ])],
+          @"On the first page, look for missing comments up to now");
+    Check([RFArchiveMissingProfileComments(archivedComments, commentSpan[@"comments"], 1699574400, 1700438400) isEqual:(@[ @"t1_between" ])],
+          @"On a later page, only within the page's span");
+    Check([RFArchiveMissingProfileComments(odd, [NSSet set], 0, 0) isEqual:(@[ @"t1_ok" ])], @"Skip archive items that aren't comments");
+
+    NSMutableURLRequest *signedIn = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]];
+    signedIn.HTTPMethod = @"POST";
+    [signedIn setValue:@"Bearer token" forHTTPHeaderField:@"Authorization"];
+    [signedIn setValue:@"UserComments" forHTTPHeaderField:@"X-APOLLO-OPERATION-NAME"];
+    [signedIn setValue:@"cf4b" forHTTPHeaderField:@"X-APOLLO-OPERATION-ID"];
+    NSURLRequest *lookup = RFArchiveCommentsByIdsRequest(signedIn, @[ @"t1_a", @"t1_b" ]);
+    NSDictionary *lookupBody = Parse(lookup.HTTPBody);
+    Check([lookupBody[@"operationName"] isEqual:@"LiveCommentsByIds"] && [lookupBody[@"variables"] isEqual:(@{@"ids" : @[ @"t1_a", @"t1_b" ]})] &&
+              [lookupBody[@"extensions"][@"persistedQuery"][@"sha256Hash"] length] == 64,
+          [NSString stringWithFormat:@"Ask for comments by id: %@", lookupBody]);
+    Check([[lookup valueForHTTPHeaderField:@"Authorization"] isEqual:@"Bearer token"] &&
+              [[lookup valueForHTTPHeaderField:@"X-APOLLO-OPERATION-NAME"] isEqual:@"LiveCommentsByIds"] &&
+              ![[lookup valueForHTTPHeaderField:@"X-APOLLO-OPERATION-ID"] isEqual:@"cf4b"] &&
+              [[lookup valueForHTTPHeaderField:@"Content-Length"] integerValue] == (NSInteger)lookup.HTTPBody.length,
+          @"Sign the lookup in as the app's request, with its own Apollo labels");
+    Check(RFArchiveCommentsByIdsRequest(signedIn, @[]) == nil && RFArchiveCommentsByIdsRequest(nil, @[ @"t1_a" ]) == nil,
+          @"Ask nothing without ids or a signed-in request");
+    NSMutableArray *many = [NSMutableArray array];
+    for (int i = 0; i < 150; i++) [many addObject:[NSString stringWithFormat:@"t1_%d", i]];
+    Check([Parse(RFArchiveCommentsByIdsRequest(signedIn, many).HTTPBody)[@"variables"][@"ids"] count] == 100, @"Ask for at most 100 comments");
+
+    NSArray *commentCandidates = @[ @"t1_removed", @"t1_deleted", @"t1_flagged", @"t1_live", @"t1_between", @"t1_partial", @"t1_unknown" ];
+    NSData *commentDetails = JSON(@{@"data" : @{@"commentsByIds" : @[
+      @{@"id" : @"t1_removed", @"removedByCategory" : @"MODERATOR", @"isRemoved" : @YES, @"authorInfo" : NSNull.null},
+      @{@"id" : @"t1_deleted", @"removedByCategory" : @"DELETED", @"authorInfo" : NSNull.null},
+      @{@"id" : @"t1_flagged", @"isRemoved" : @YES, @"authorInfo" : @{}},
+      @{@"id" : @"t1_live", @"removedByCategory" : NSNull.null, @"isRemoved" : @NO, @"authorInfo" : @{}},
+      @{@"id" : @"t1_partial"},
+      NSNull.null,
+      @{@"id" : @"t1_unasked", @"removedByCategory" : @"MODERATOR"},
+    ]}});
+    NSSet *goneComments = RFArchiveGoneComments(commentDetails, commentCandidates, archivedComments);
+    Check([goneComments isEqual:([NSSet setWithArray:@[ @"t1_removed", @"t1_deleted", @"t1_flagged", @"t1_between" ]])],
+          [NSString stringWithFormat:@"Count removed, deleted and archive-marked comments as gone, not live, partial or unknown ones: %@", goneComments]);
+    Check(RFArchiveGoneComments(nil, commentCandidates, archivedComments).count == 0 &&
+              RFArchiveGoneComments(JSON(@{@"errors" : @[ @{@"message" : @"persisted query not found"} ], @"data" : NSNull.null}),
+                                    commentCandidates, archivedComments).count == 0,
+          @"Count nothing as gone without an answer, or when Reddit no longer knows the request");
+
+    NSData *recoveredComments = RFArchiveUserCommentsAnswer(@[ archivedComments[0], archivedComments[2] ], @{@"t3_p2" : @"A post"}, nil);
+    NSData *commentsWithRecovered = RFArchiveCommentsWithRecovered(commentsPage, recoveredComments);
+    NSDictionary *mergedConnection = Parse(commentsWithRecovered)[@"data"][@"redditorInfoByName"][@"comments"];
+    NSArray *commentOrder = [mergedConnection[@"edges"] valueForKeyPath:@"node.id"];
+    Check([commentOrder isEqual:(@[ @"t1_newer", @"t1_new", @"t1_between", @"t1_old" ])],
+          [NSString stringWithFormat:@"Put recovered comments back in date order: %@", commentOrder]);
+    Check([mergedConnection[@"pageInfo"][@"endCursor"] isEqual:@"c2"], @"Keep Reddit's cursor for the next page");
+    Check([mergedConnection[@"edges"][2][@"node"][@"postInfo"][@"title"] isEqual:@"A post"], @"Show the post a recovered comment is on");
+    Check(RFArchiveCommentsWithRecovered(commentsPage, nil) == nil &&
+              RFArchiveCommentsWithRecovered(commentsPage, RFArchiveUserCommentsAnswer(@[], @{}, nil)) == nil,
+          @"Leave the page alone with no recovered comments");
+    Check(RFArchiveCommentsWithRecovered(commentsWithRecovered, recoveredComments) == nil, @"Don't add a comment that's already there");
+    NSData *emptyWithRecovered = RFArchiveCommentsWithRecovered(JSON(commentsPageAnswer(@[], @{@"hasNextPage" : @NO})), recoveredComments);
+    Check([[Parse(emptyWithRecovered)[@"data"][@"redditorInfoByName"][@"comments"][@"edges"] valueForKeyPath:@"node.id"]
+              isEqual:(@[ @"t1_newer", @"t1_between" ])],
+          @"Fill an empty page");
 
     NSLog(@"ArchiveProfiles tests passed");
   }
