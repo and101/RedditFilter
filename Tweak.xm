@@ -763,6 +763,7 @@ static BOOL RFIsAPIHost(NSString *host) {
           found = all;
         }
         NSData *restored = RFArchiveRestoredPostPage(data, found, firstCommentsPage, livePost, [operation isEqualToString:@"PostInfoById"]);
+        if (restored) RFArchiveNote(RFArchiveEventRestored, found.count);
         // What came back hasn't been through the filters (keywords, hidden scores and the rest).
         if (restored) restored = RFFilteredResponseData(restored, operation, prefs) ?: restored;
         void (^hand)(void) = ^{
@@ -857,13 +858,17 @@ static BOOL RFIsAPIHost(NSString *host) {
           if (!lookup) return done(nil, NO, NO);
           [[session dataTaskWithRequest:RFOwnRequest(lookup)
                       completionHandler:^(NSData *lookupData, NSURLResponse *lookupResponse, NSError *lookupError) {
-                        BOOL ok = RFIsOK(lookupResponse, lookupError);
+                        BOOL answered = RFIsOK(lookupResponse, lookupError);
                         // An answer without the list (such as Reddit no longer knowing the request) says nothing.
-                        id lookupJSON = ok && lookupData.length ? [NSJSONSerialization JSONObjectWithData:lookupData options:0 error:NULL] : nil;
+                        id lookupJSON = answered && lookupData.length ? [NSJSONSerialization JSONObjectWithData:lookupData options:0 error:NULL] : nil;
                         id list = [lookupJSON isKindOfClass:NSDictionary.class] && [lookupJSON[@"data"] isKindOfClass:NSDictionary.class]
                                       ? lookupJSON[@"data"][posts ? @"postsInfoByIds" : @"commentsByIds"]
                                       : nil;
-                        ok = ok && [list isKindOfClass:NSArray.class];
+                        BOOL ok = answered && [list isKindOfClass:NSArray.class];
+                        RFArchiveNote(!answered ? (posts ? RFArchiveEventPostsFailed : RFArchiveEventCommentsFailed)
+                                      : !ok     ? (posts ? RFArchiveEventPostsUnknown : RFArchiveEventCommentsUnknown)
+                                                : (posts ? RFArchiveEventPostsFound : RFArchiveEventCommentsFound),
+                                      1);
                         NSSet *gone = !ok    ? nil
                                       : posts ? RFArchiveGonePosts(lookupData, candidates, archived)
                                               : RFArchiveGoneComments(lookupData, candidates, archived);
@@ -878,6 +883,7 @@ static BOOL RFIsAPIHost(NSString *host) {
                         }
                         if (!recovered.count) return done(nil, YES, !ok);
                         if (stopped && stopped()) return;
+                        RFArchiveNote(RFArchiveEventRestored, recovered.count);
                         if (posts) return done(filtered(RFArchiveProfilePostsAnswer(nil, recovered, hideNSFW, next)), YES, NO);
                         void (^insert)(NSDictionary *) = ^(NSDictionary *titles) {
                           done(filtered(RFArchiveUserCommentsAnswer(recovered, titles ?: @{}, next)), YES, NO);
@@ -1273,7 +1279,13 @@ BOOL RFCleanCachedExperiments(void) {
 
 %end
 
+// Diagnostics hears how "Show removed" and "Profiles too" asked the archive.
+static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
+  if (RFDiagnosticsEnabled()) [[RFSchemaDebug shared] recordArchiveEvent:event count:count];
+}
+
 %ctor {
+  RFArchiveSetObserver(RFArchiveObserve);
   [NSUserDefaults.standardUserDefaults registerDefaults:@{
     kRedditFilterPromoted : @YES,
     kRedditFilterRecommended : @NO,

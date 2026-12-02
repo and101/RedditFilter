@@ -236,8 +236,9 @@ int main(void) {
     RFDebugLevel level;
     NSArray *snapshot = [[RFSchemaDebug shared] snapshot];
     Check([[RFDebugChecks(snapshot, NO) valueForKey:kRFDebugOp] isEqual:(@[@"HomeFeedSdui", @"PopularFeedSdui", @"FollowingFeed",
-              @"FeedPostDetailsByIds", @"PostInfoById", @"PdpCommentsAds", @"Unfiltered requests", @"Other feed cards"])], @"Filter checks, in order");
-    Check([[RFDebugChecks(snapshot, YES) valueForKey:kRFDebugOp] isEqual:(@[@"Article links", @"Settings scrolling"])], @"App checks");
+              @"FeedPostDetailsByIds", @"PostInfoById", @"PdpCommentsAds", @"Unfiltered requests", @"Other post page parts", @"Other feed cards"])],
+          @"Filter checks, in order");
+    Check([[RFDebugChecks(snapshot, YES) valueForKey:kRFDebugOp] isEqual:(@[@"Article links", @"Archive", @"Settings scrolling"])], @"App checks");
     Check([RFDebugTitle(adsRow()) isEqual:@"Comment ads"] && [RFDebugTitle(@{kRFDebugOp: @"New"}) isEqual:@"New"], @"Checks have plain names");
     Check([status(@"PdpCommentsAds", &level) isEqual:@"Not checked"] && level == RFDebugLevelNone, @"An untested check");
     Check([status(@"Other feed cards", &level) isEqual:@"1 to report"] && level == RFDebugLevelNone, @"Unknown cards are worth reporting");
@@ -289,6 +290,39 @@ int main(void) {
     Filter(@{@"data": @{@"homeV4": @{@"elements": @{@"edges": @[@{@"node": @{@"__typename": @"CellGroup"}}]}}}}, @"HomeFeedSdui", off);
     Check([status(@"HomeFeedSdui", &level) isEqual:@"\u2717 Moved"] && level == RFDebugLevelBad, @"A miss with a new location");
     Check(![report containsString:@"secret_user"], @"The report never includes captured JSON");
+
+    // Post page parts RedditFilter doesn't know
+    Check([status(@"Other post page parts", &level) isEqual:@"\u2713 None"], @"No post page parts yet");
+    Filter(Post(@{@"detailComponents": @{@"components": @{@"edges": @[
+      @{@"node": @{@"__typename": @"RelatedPostsFeedUnit"}}, @{@"node": @{@"__typename": @"ShinyAdUnit"}}
+    ]}}}), @"PostInfoById", off);
+    NSDictionary *partsRow = nil;
+    for (NSDictionary *row in [[RFSchemaDebug shared] snapshot]) if ([row[kRFDebugOp] isEqual:@"Other post page parts"]) partsRow = row;
+    Check([status(@"Other post page parts", &level) isEqual:@"1 to report"] && [RFDebugDetails(partsRow) containsString:@"Not recognised:\nShinyAdUnit"] &&
+              [RFDebugDetails(partsRow) containsString:@"Known:\nRelatedPostsFeedUnit \u00b7 1 part"] && [RFDebugExplanation(partsRow) containsString:@"could be ads"],
+          [NSString stringWithFormat:@"Unknown post page parts are worth reporting: %@", RFDebugDetails(partsRow)]);
+    Check([[[RFSchemaDebug shared] reportText] containsString:@"not recognised: ShinyAdUnit"], @"The report lists post page parts");
+
+    // The archive and the lookups made for it
+    Check([status(@"Archive", &level) isEqual:@"Not checked"] && level == RFDebugLevelNone, @"The archive not used yet");
+    [[RFSchemaDebug shared] recordArchiveEvent:RFArchiveEventBusy count:1];
+    Check([status(@"Archive", &level) isEqual:@"No answer"] && level == RFDebugLevelNone, @"The archive busy");
+    [[RFSchemaDebug shared] recordArchiveEvent:RFArchiveEventAnswered count:1];
+    [[RFSchemaDebug shared] recordArchiveEvent:RFArchiveEventRestored count:3];
+    Check([status(@"Archive", &level) isEqual:@"\u2713 Working"] && level == RFDebugLevelGood, @"The archive answering");
+    [[RFSchemaDebug shared] recordArchiveEvent:RFArchiveEventCommentsUnknown count:1];
+    Check([status(@"Archive", &level) isEqual:@"\u2717 Not recognised"] && level == RFDebugLevelBad, @"A lookup Reddit no longer knows");
+    NSString *archiveReport = [[RFSchemaDebug shared] reportText];
+    Check([archiveReport containsString:@"Arctic Shift: 1 answered \u00b7 1 busy \u00b7 0 rate limited \u00b7 0 failed \u00b7 0 not asked"] &&
+              [archiveReport containsString:@"Comments lookup (LiveCommentsByIds): 0 answered \u00b7 1 not recognised \u00b7 0 failed"] &&
+              [archiveReport containsString:@"Put back: 3"],
+          [NSString stringWithFormat:@"The report counts the archive's answers: %@", archiveReport]);
+    [[RFSchemaDebug shared] reset];
+    Check([status(@"Archive", NULL) isEqual:@"Not checked"] && [status(@"Other post page parts", NULL) isEqual:@"\u2713 None"], @"Reset clears both");
+    RFSetDiagnosticsEnabled(NO);
+    [[RFSchemaDebug shared] recordArchiveEvent:RFArchiveEventAnswered count:1];
+    Check([status(@"Archive", NULL) isEqual:@"Not checked"], @"Nothing is counted with Diagnostics off");
+    RFSetDiagnosticsEnabled(YES);
     RFSetDiagnosticsEnabled(NO);
     Check([feedCardsRow()[kRFDebugFeedCards] count] == 0, @"Turning Diagnostics off clears the list");
     Filter(Feed(@[newCard]), @"HomeFeedSdui", off);

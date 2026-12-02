@@ -33,6 +33,10 @@ static NSString *const kRFUnfilteredRow = @"Unfiltered requests";
 // The row that lists feed cards that aren't posts or ads. Always last.
 static NSString *const kRFFeedCardsRow = @"Other feed cards";
 static NSString *const kRFArticleSafariRow = @"Article links";
+// Parts of a post page RedditFilter doesn't know, listed like the feed cards. Just before them.
+static NSString *const kRFPostPartsRow = @"Other post page parts";
+static NSString *const kRFArchiveRow = @"Archive";
+enum { kRFArchiveEvents = RFArchiveEventRestored + 1 };
 static NSString *const kRFSettingsScrollRow = @"Settings scrolling";
 static const NSUInteger kRFMaxScrollEvents = 30;
 static const NSUInteger kRFMaxCardTypes = 30;
@@ -56,6 +60,8 @@ static const NSUInteger kRFMaxArrayProbe = 6; // array elements descended into
   NSMutableDictionary<NSString *, NSMutableDictionary *> *_unfiltered;
   // Card type -> { count, known, last operation }
   NSMutableDictionary<NSString *, NSMutableDictionary *> *_feedCards;
+  NSMutableDictionary<NSString *, NSMutableDictionary *> *_postParts; // the same for post page parts
+  NSUInteger _archive[kRFArchiveEvents];
   RFArticleSafariHooks _articleSafariHooks;
   RFArticleSafariResult _articleSafariResult;
   NSMutableArray<NSString *> *_scrollEvents; // oldest first
@@ -80,6 +86,7 @@ static const NSUInteger kRFMaxArrayProbe = 6; // array elements descended into
     _records = [NSMutableDictionary dictionary];
     _unfiltered = [NSMutableDictionary dictionary];
     _feedCards = [NSMutableDictionary dictionary];
+    _postParts = [NSMutableDictionary dictionary];
     _scrollEvents = [NSMutableArray array];
     [self seedOperation:kRFUnfilteredRow expected:@"no GraphQL requests to other Reddit addresses"];
 
@@ -93,7 +100,9 @@ static const NSUInteger kRFMaxArrayProbe = 6; // array elements descended into
     [self seedOperation:@"PostInfoById" expected:@"data.postInfoById.commentForest.trees"];
     [self seedOperation:@"PdpCommentsAds" expected:@"data.*.pdpCommentsAds"];
     [self seedOperation:kRFArticleSafariRow expected:@"article hook compatibility"];
+    [self seedOperation:kRFArchiveRow expected:@"archive and lookups"];
     [self seedOperation:kRFSettingsScrollRow expected:@"settings page scrolling"];
+    [self seedOperation:kRFPostPartsRow expected:@"post page parts RedditFilter doesn't know"];
     [self seedOperation:kRFFeedCardsRow expected:@"feed cards that aren't posts or ads"];
   }
   return self;
@@ -205,6 +214,52 @@ static const NSUInteger kRFMaxArrayProbe = 6; // array elements descended into
   });
 }
 
+- (void)recordPostPartType:(NSString *)type known:(BOOL)known {
+  if (!type.length) return;
+  dispatch_sync(_queue, ^{
+    NSMutableDictionary *entry = _postParts[type];
+    if (!entry) {
+      if (_postParts.count >= kRFMaxCardTypes) return;
+      entry = _postParts[type] = [@{@"count" : @0} mutableCopy];
+    }
+    entry[@"count"] = @([entry[@"count"] integerValue] + 1);
+    entry[@"known"] = @(known);
+    entry[@"op"] = @"post page";
+    _records[kRFPostPartsRow][kRFDebugSeen] = @YES;
+  });
+}
+
+- (void)recordArchiveEvent:(RFArchiveEvent)event count:(NSUInteger)count {
+  if (!RFDiagnosticsEnabled() || event < 0 || (NSUInteger)event >= kRFArchiveEvents) return;
+  dispatch_sync(_queue, ^{
+    if (!RFDiagnosticsEnabled()) return;
+    _archive[event] += count;
+    NSMutableDictionary *record = _records[kRFArchiveRow];
+    record[kRFDebugSeen] = @YES;
+    // Found: anything answered. Missed: a lookup Reddit no longer knows, which stops it working.
+    record[kRFDebugHits] = @(_archive[RFArchiveEventAnswered] + _archive[RFArchiveEventCommentsFound] + _archive[RFArchiveEventPostsFound]);
+    record[kRFDebugMisses] = @(_archive[RFArchiveEventCommentsUnknown] + _archive[RFArchiveEventPostsUnknown]);
+    record[kRFDebugErrors] = @(_archive[RFArchiveEventBusy] + _archive[RFArchiveEventLimited] + _archive[RFArchiveEventFailed] +
+                               _archive[RFArchiveEventSkipped] + _archive[RFArchiveEventCommentsFailed] + _archive[RFArchiveEventPostsFailed]);
+  });
+}
+
+// Caller is on _queue. Counts only: no usernames, IDs or text.
+- (NSString *)archiveSummary {
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  BOOL restore = [defaults boolForKey:kRedditFilterArchiveRestore];
+  NSString *(^n)(RFArchiveEvent) = ^NSString *(RFArchiveEvent event) { return [NSString stringWithFormat:@"%lu", (unsigned long)_archive[event]]; };
+  return [NSString stringWithFormat:@"\"Show removed\": %@ \u00b7 \"Profiles too\": %@\n"
+                                    @"Arctic Shift: %@ answered \u00b7 %@ busy \u00b7 %@ rate limited \u00b7 %@ failed \u00b7 %@ not asked\n"
+                                    @"Comments lookup (LiveCommentsByIds): %@ answered \u00b7 %@ not recognised \u00b7 %@ failed\n"
+                                    @"Posts lookup (FeedPostDetailsByIds): %@ answered \u00b7 %@ not recognised \u00b7 %@ failed\n"
+                                    @"Put back: %@",
+      restore ? @"on" : @"off", restore && [defaults boolForKey:kRedditFilterArchiveProfiles] ? @"on" : @"off",
+      n(RFArchiveEventAnswered), n(RFArchiveEventBusy), n(RFArchiveEventLimited), n(RFArchiveEventFailed), n(RFArchiveEventSkipped),
+      n(RFArchiveEventCommentsFound), n(RFArchiveEventCommentsUnknown), n(RFArchiveEventCommentsFailed),
+      n(RFArchiveEventPostsFound), n(RFArchiveEventPostsUnknown), n(RFArchiveEventPostsFailed), n(RFArchiveEventRestored)];
+}
+
 - (void)setArticleSafariHooks:(RFArticleSafariHooks)hooks {
   dispatch_sync(_queue, ^{ _articleSafariHooks = hooks; });
 }
@@ -279,16 +334,16 @@ static const NSUInteger kRFMaxArrayProbe = 6; // array elements descended into
 }
 
 // Caller must be on _queue.
-- (NSArray<NSString *> *)feedCardLines {
-  NSArray *types = [_feedCards.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
-    NSComparisonResult order = [_feedCards[a][@"known"] compare:_feedCards[b][@"known"]]; // unknown first
-    return order != NSOrderedSame ? order : [_feedCards[b][@"count"] compare:_feedCards[a][@"count"]];
+- (NSArray<NSString *> *)typeLines:(NSDictionary<NSString *, NSDictionary *> *)store noun:(NSString *)noun {
+  NSArray *types = [store.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+    NSComparisonResult order = [store[a][@"known"] compare:store[b][@"known"]]; // unknown first
+    return order != NSOrderedSame ? order : [store[b][@"count"] compare:store[a][@"count"]];
   }];
   NSMutableArray *lines = [NSMutableArray array];
   for (NSString *type in types)
     [lines addObject:[NSString stringWithFormat:@"%@ %@ \u00b7 %@ \u00b7 %@",
-                                                [_feedCards[type][@"known"] boolValue] ? @"\u2713" : @"?", type,
-                                                RFCountOf(_feedCards[type][@"count"], @"card"), _feedCards[type][@"op"]]];
+                                                [store[type][@"known"] boolValue] ? @"\u2713" : @"?", type,
+                                                RFCountOf(store[type][@"count"], noun), store[type][@"op"]]];
   return lines;
 }
 
@@ -319,7 +374,9 @@ static const NSUInteger kRFMaxArrayProbe = 6; // array elements descended into
                                                       _unfiltered[key][@"op"]]];
         record[kRFDebugUnfiltered] = lines;
       }
-      if ([op isEqualToString:kRFFeedCardsRow]) record[kRFDebugFeedCards] = [self feedCardLines];
+      if ([op isEqualToString:kRFFeedCardsRow]) record[kRFDebugFeedCards] = [self typeLines:_feedCards noun:@"card"];
+      if ([op isEqualToString:kRFPostPartsRow]) record[kRFDebugFeedCards] = [self typeLines:_postParts noun:@"part"];
+      if ([op isEqualToString:kRFArchiveRow]) record[kRFDebugSummary] = [self archiveSummary];
       [out addObject:[record copy]];
     }
     result = out;
@@ -377,6 +434,8 @@ static const NSUInteger kRFMaxArrayProbe = 6; // array elements descended into
     }
     [_unfiltered removeAllObjects];
     [_feedCards removeAllObjects];
+    [_postParts removeAllObjects];
+    memset(_archive, 0, sizeof _archive);
     _articleSafariResult = RFArticleSafariNotObserved;
     [_scrollEvents removeAllObjects];
     _scrollState = nil;
@@ -546,6 +605,10 @@ NSString *RFDebugStatus(NSDictionary *record, RFDebugLevel *level) {
   if (RFIsRow(record, kRFArticleSafariRow)) {
     result = misses ? RFDebugLevelBad : RFDebugLevelGood;
     status = misses ? [NSString stringWithFormat:@"\u2717 %ld missing", (long)misses] : @"\u2713 Ready";
+  } else if (RFIsRow(record, kRFArchiveRow)) {
+    NSInteger errors = [record[kRFDebugErrors] integerValue];
+    result = misses ? RFDebugLevelBad : hits ? RFDebugLevelGood : RFDebugLevelNone;
+    status = misses ? @"\u2717 Not recognised" : hits ? @"\u2713 Working" : errors ? @"No answer" : @"Not checked";
   } else if (RFIsRow(record, kRFSettingsScrollRow)) {
     result = misses ? RFDebugLevelBad : hits ? RFDebugLevelGood : RFDebugLevelNone;
     status = misses ? [@"\u2717 " stringByAppendingFormat:@"%@ stuck", RFPlural(misses, @"drag", @"drags")]
@@ -580,6 +643,12 @@ NSString *RFDebugExplanation(NSDictionary *record) {
   if (RFIsRow(record, kRFArticleSafariRow))
     return misses ? @"Reddit has changed, so some article links may open differently."
                   : @"Articles can open the way you chose in \"Article links\".";
+  if (RFIsRow(record, kRFArchiveRow)) {
+    if (misses) return @"Reddit no longer knows a lookup RedditFilter makes, so removed items on profiles can't come back. Please share the report.";
+    if (hits) return @"Removed posts and comments can come back from the archive.";
+    if ([record[kRFDebugErrors] integerValue]) return @"Arctic Shift or Reddit didn't answer, so removed items may not come back for now.";
+    return @"Turn on \"Show removed\" and open a removed comment to check this.";
+  }
   if (RFIsRow(record, kRFSettingsScrollRow))
     return misses ? @"A drag on a RedditFilter page didn't scroll it. Please share the report."
            : hits ? @"RedditFilter pages scroll when dragged."
@@ -587,6 +656,10 @@ NSString *RFDebugExplanation(NSDictionary *record) {
   if (record[kRFDebugUnfiltered])
     return misses ? @"Some of Reddit's requests skipped the filters. Please share the report."
                   : @"No requests have skipped the filters.";
+  if (RFIsRow(record, kRFPostPartsRow))
+    return RFUnknownCards(record) ? @"A post page has parts RedditFilter doesn't recognise, which could be ads. Please share the report."
+           : [record[kRFDebugFeedCards] count] ? @"Every part of the post pages you opened is one RedditFilter knows."
+                                               : @"Open a post to check this.";
   if (record[kRFDebugFeedCards]) {
     if (RFUnknownCards(record)) return @"RedditFilter doesn't recognise some cards. Please share the report.";
     return [record[kRFDebugFeedCards] count] ? @"These can be hidden with \"Extra cards\"." : @"Only posts and ads so far.";
@@ -609,7 +682,9 @@ NSString *RFDebugDetails(NSDictionary *record) {
     for (NSString *line in cards) [[line hasPrefix:@"?"] ? unknown : known addObject:[line substringFromIndex:2]];
     NSMutableArray<NSString *> *groups = [NSMutableArray array];
     if (unknown.count) [groups addObject:[@"Not recognised:\n" stringByAppendingString:[unknown componentsJoinedByString:@"\n"]]];
-    if (known.count) [groups addObject:[@"Can be hidden with \"Extra cards\":\n" stringByAppendingString:[known componentsJoinedByString:@"\n"]]];
+    if (known.count)
+      [groups addObject:[(RFIsRow(record, kRFPostPartsRow) ? @"Known:\n" : @"Can be hidden with \"Extra cards\":\n")
+                            stringByAppendingString:[known componentsJoinedByString:@"\n"]]];
     return [groups componentsJoinedByString:@"\n\n"];
   }
   NSInteger errors = [record[kRFDebugErrors] integerValue];

@@ -1012,6 +1012,15 @@ static NSCache *RFArchiveCache(void) {
 
 static NSDate *gRFArchiveWaitUntil; // the archive said to wait (or failed): don't ask before this
 
+static void (*_Atomic gRFArchiveObserver)(RFArchiveEvent, NSUInteger);
+
+void RFArchiveSetObserver(void (*observer)(RFArchiveEvent event, NSUInteger count)) { gRFArchiveObserver = observer; }
+
+void RFArchiveNote(RFArchiveEvent event, NSUInteger count) {
+  void (*observer)(RFArchiveEvent, NSUInteger) = gRFArchiveObserver;
+  if (observer && count) observer(event, count);
+}
+
 static BOOL RFArchiveWaiting(void) {
   @synchronized(RFArchiveCache()) {
     return gRFArchiveWaitUntil && gRFArchiveWaitUntil.timeIntervalSinceNow > 0;
@@ -1033,6 +1042,15 @@ static BOOL RFArchiveShouldWait(NSHTTPURLResponse *http) {
   return http.statusCode == 429 || http.statusCode >= 500;
 }
 
+// How a request to the archive went, for Diagnostics.
+static void RFArchiveNoteAnswer(NSHTTPURLResponse *http, NSError *error, BOOL answered) {
+  RFArchiveNote(answered                                                 ? RFArchiveEventAnswered
+                : RFArchiveShouldWait(http)                              ? RFArchiveEventLimited
+                : http.statusCode == 422 || error.code == NSURLErrorTimedOut ? RFArchiveEventBusy
+                                                                         : RFArchiveEventFailed,
+                1);
+}
+
 static void RFArchiveLookUp(NSString *kind, NSArray<NSString *> *names, void (^done)(NSDictionary<NSString *, NSDictionary *> *found)) {
   NSString *prefix = [kind isEqualToString:@"posts"] ? @"t3_" : @"t1_";
   NSMutableArray *bare = [NSMutableArray array];
@@ -1046,10 +1064,12 @@ static void RFArchiveLookUp(NSString *kind, NSArray<NSString *> *names, void (^d
                          // Rate limited or failing: leave it alone for a while. A timeout (ours, or
                          // its "slow down" 422) is simply tried again next time.
                          if (RFArchiveShouldWait(http)) RFArchiveWait(http);
+                         RFArchiveNoteAnswer(http, error, NO);
                          return done(nil);
                        }
                        id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
                        NSArray *items = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+                       RFArchiveNoteAnswer(http, error, [items isKindOfClass:NSArray.class]);
                        if (![items isKindOfClass:NSArray.class]) return done(nil);
                        NSMutableDictionary *found = [NSMutableDictionary dictionary];
                        for (NSDictionary *item in items) {
@@ -1072,7 +1092,11 @@ void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary<
     if ([cached isKindOfClass:NSDictionary.class]) found[name] = cached;
     else if (!cached) [[name hasPrefix:@"t3_"] ? posts : comments addObject:name];
   }
-  if ((!comments.count && !posts.count) || RFArchiveWaiting()) return completion(found);
+  if (!comments.count && !posts.count) return completion(found);
+  if (RFArchiveWaiting()) {
+    RFArchiveNote(RFArchiveEventSkipped, 1);
+    return completion(found);
+  }
 
   __block BOOL finished = NO;
   void (^finish)(void) = ^{
@@ -1114,6 +1138,7 @@ static void RFArchiveSearchOnce(NSURL *url, void (^done)(NSArray *items, NSInteg
                        id json = http.statusCode == 200 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
                        NSArray *items = [json isKindOfClass:NSDictionary.class] && [json[@"data"] isKindOfClass:NSArray.class] ? json[@"data"] : nil;
                        if (RFArchiveShouldWait(http)) RFArchiveWait(http);
+                       RFArchiveNoteAnswer(http, error, items != nil);
                        done(items, error ? 0 : http.statusCode);
                      }] resume];
 }
@@ -1123,7 +1148,11 @@ static void RFArchiveSearch(NSString *kind, NSArray<NSURLQueryItem *> *query, vo
 
 void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit,
                             void (^completion)(NSArray<NSDictionary *> *items)) {
-  if (!username.length || RFArchiveWaiting()) return completion(nil);
+  if (!username.length) return completion(nil);
+  if (RFArchiveWaiting()) {
+    RFArchiveNote(RFArchiveEventSkipped, 1);
+    return completion(nil);
+  }
   NSMutableArray *query = [@[
     [NSURLQueryItem queryItemWithName:@"author" value:username],
     [NSURLQueryItem queryItemWithName:@"limit" value:[NSString stringWithFormat:@"%lu", (unsigned long)limit]],
@@ -1135,7 +1164,11 @@ void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, do
 }
 
 void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray<NSString *> *names)) {
-  if (!community.length || RFArchiveWaiting()) return completion(nil);
+  if (!community.length) return completion(nil);
+  if (RFArchiveWaiting()) {
+    RFArchiveNote(RFArchiveEventSkipped, 1);
+    return completion(nil);
+  }
   NSArray *query = @[
     [NSURLQueryItem queryItemWithName:@"subreddit" value:community],
     [NSURLQueryItem queryItemWithName:@"limit" value:@"10"],
@@ -1167,7 +1200,10 @@ static void RFArchiveSearch(NSString *kind, NSArray<NSURLQueryItem *> *query, vo
   dispatch_async(searches, ^{
     // Waited too long behind other searches (the page has been shown without it by now), or the archive
     // has said to wait since: not sent.
-    if (-queued.timeIntervalSinceNow > kRFArchiveSearchQueueLimit || RFArchiveWaiting()) return completion(nil);
+    if (-queued.timeIntervalSinceNow > kRFArchiveSearchQueueLimit || RFArchiveWaiting()) {
+      RFArchiveNote(RFArchiveEventSkipped, 1);
+      return completion(nil);
+    }
     dispatch_semaphore_t finished = dispatch_semaphore_create(0);
     NSObject *lock = [NSObject new];
     __block NSArray *result = nil;

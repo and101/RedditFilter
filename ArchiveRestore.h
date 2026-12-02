@@ -7,9 +7,29 @@
 
 #import <Foundation/Foundation.h>
 
+// What happened when RedditFilter asked the archive, or Reddit on its behalf, for Diagnostics (counts only).
+typedef NS_ENUM(NSInteger, RFArchiveEvent) {
+  RFArchiveEventAnswered,      // the archive answered
+  RFArchiveEventBusy,          // it said it was busy (its 422), or took too long
+  RFArchiveEventLimited,       // rate limited or failing (429, 5xx): left alone for a while
+  RFArchiveEventFailed,        // any other failure, such as no connection
+  RFArchiveEventSkipped,       // not asked: waiting after a limit, or queued too long
+  RFArchiveEventCommentsFound, // Reddit's comments lookup answered
+  RFArchiveEventCommentsUnknown, // ...answered without its list: it no longer knows the request
+  RFArchiveEventCommentsFailed,
+  RFArchiveEventPostsFound,    // Reddit's posts lookup answered
+  RFArchiveEventPostsUnknown,
+  RFArchiveEventPostsFailed,
+  RFArchiveEventRestored,      // posts or comments put back (count)
+};
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// Who hears about each event (Diagnostics, set by Tweak.xm, so this file doesn't need it). Any thread.
+void RFArchiveSetObserver(void (*observer)(RFArchiveEvent event, NSUInteger count));
+void RFArchiveNote(RFArchiveEvent event, NSUInteger count);
 
 // The posts and comments in a post page's answer (PostInfoById, PostInfoByIdComments) that Reddit
 // sent without their text, as full names ("t1_abc", "t3_abc"), in order and without repeats.
