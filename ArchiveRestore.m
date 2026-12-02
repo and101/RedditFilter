@@ -54,6 +54,11 @@ static BOOL RFArchiveDropDeletedPosts(id node, NSDictionary *archived) {
 // Reddit sent without its text, or a post whose title and text it took away. Both are removed (by
 // moderators, Reddit or AutoModerator) or deleted.
 static NSString *RFArchiveMissingName(NSDictionary *node) {
+  // A comment its author deleted comes as a DeletedComment, with no text, author or time at all.
+  if ([node[@"__typename"] isEqual:@"DeletedComment"]) {
+    NSString *name = node[@"id"];
+    return [name isKindOfClass:NSString.class] && [name hasPrefix:@"t1_"] && name.length >= 4 ? name : nil;
+  }
   BOOL comment = [node[@"__typename"] isEqual:@"Comment"];
   if (!comment && !RFArchiveIsPost(node)) return nil;
   NSString *name = node[@"id"];
@@ -81,7 +86,7 @@ static NSString *RFArchiveMissingName(NSDictionary *node) {
 // Calls block with every post and comment in the answer, mutable when the answer was read that way.
 static void RFArchiveEachItem(id node, void (^block)(NSMutableDictionary *item)) {
   if ([node isKindOfClass:NSDictionary.class]) {
-    if ([node[@"__typename"] isEqual:@"Comment"] || RFArchiveIsPost(node)) block(node);
+    if ([node[@"__typename"] isEqual:@"Comment"] || [node[@"__typename"] isEqual:@"DeletedComment"] || RFArchiveIsPost(node)) block(node);
     for (id value in [node allValues]) RFArchiveEachItem(value, block);
   } else if ([node isKindOfClass:NSArray.class]) {
     for (id value in node) RFArchiveEachItem(value, block);
@@ -604,6 +609,81 @@ static NSDictionary *RFArchiveDeletedPostComment(NSDictionary *post, NSDictionar
            @"parentId" : NSNull.null};
 }
 
+// Reddit's time format, "2026-11-29T17:16:45.001000+0000", from seconds since 1970.
+static NSString *RFArchiveDate(id createdUTC) {
+  static NSDateFormatter *formatter;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    formatter.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss.SSSSSSZ";
+  });
+  double seconds = [createdUTC respondsToSelector:@selector(doubleValue)] ? [createdUTC doubleValue] : 0;
+  if (seconds <= 0) return nil;
+  @synchronized(formatter) {
+    return [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:seconds]];
+  }
+}
+
+// A comment its author deleted (a DeletedComment) as a whole comment again, from the archive's copy:
+// made from a live comment of the same answer, so it has every field the app reads, with everything
+// that belongs to that comment replaced. nil without a template, or when the archive only has it
+// deleted too.
+static NSDictionary *RFArchiveDeletedCommentWhole(NSDictionary *deleted, NSDictionary *copy, NSDictionary *template) {
+  NSString *name = deleted[@"id"], *body = copy[@"body"];
+  if (![template isKindOfClass:NSDictionary.class] || ![name isKindOfClass:NSString.class] || RFArchiveIsPlaceholder(body)) return nil;
+  NSDictionary *content = RFArchiveContent(RFUnescaped(body), RFArchiveReason(deleted));
+  NSString *permalink = [copy[@"permalink"] isKindOfClass:NSString.class] ? copy[@"permalink"] : nil;
+  NSString *createdAt = RFArchiveDate(copy[@"created_utc"]);
+  if (!createdAt) return nil;
+  NSMutableDictionary *comment = [template mutableCopy];
+  [comment addEntriesFromDictionary:@{
+    @"__typename" : @"Comment",
+    @"annotations" : @{@"__typename" : @"CommentAnnotations", @"references" : @[], @"richtext" : content[@"richtext"]},
+    @"authorCommunityBadge" : RFArchiveAchievementBadge() ?: (id)NSNull.null,
+    @"authorFlair" : RFArchiveAchievementBadge() ? (id)NSNull.null : RFArchiveBadge(@"AuthorFlair"),
+    @"authorInfo" : RFArchiveAuthor(copy) ?: (id)NSNull.null,
+    @"awardings" : @[],
+    @"commentPrivateInfo" : NSNull.null,
+    @"commentStats" : NSNull.null,
+    @"content" : content,
+    @"createdAt" : createdAt,
+    @"distinguishedAs" : NSNull.null,
+    @"editedAt" : NSNull.null,
+    @"id" : name,
+    @"initiallyCollapsedReason" : NSNull.null,
+    @"isAdminTakedown" : @NO,
+    @"isCommercialCommunication" : @NO,
+    @"isGildable" : @NO,
+    @"isInitiallyCollapsed" : @NO,
+    @"isOP" : @([copy[@"is_submitter"] isEqual:@YES]),
+    @"isOwnComment" : @NO,
+    @"isRemoved" : @NO,
+    @"isSaved" : @NO,
+    @"isScoreHidden" : @NO,
+    @"isStickied" : @NO,
+    @"moderationInfo" : NSNull.null,
+    @"permalink" : permalink ?: @"",
+    @"removedByCategory" : NSNull.null,
+    @"score" : [copy[@"score"] isKindOfClass:NSNumber.class] ? copy[@"score"] : @0,
+    @"tombstone" : NSNull.null,
+    @"voteState" : @"NONE",
+  }];
+  return comment;
+}
+
+// The first live comment in the answer, to make deleted ones from.
+static NSDictionary *RFArchiveCommentTemplate(id json) {
+  __block NSDictionary *template = nil;
+  RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
+    if (!template && [item[@"__typename"] isEqual:@"Comment"] && [item[@"authorInfo"] isKindOfClass:NSDictionary.class] &&
+        [item[@"content"] isKindOfClass:NSDictionary.class])
+      template = [item copy];
+  });
+  return template;
+}
+
 // Puts that comment first in a deleted post's comments, on the first page of them.
 static BOOL RFArchiveAddDeletedPostComment(id json, NSDictionary *archived) {
   NSMutableDictionary *post = [json isKindOfClass:NSDictionary.class] && [json[@"data"] isKindOfClass:NSDictionary.class]
@@ -858,12 +938,21 @@ NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDicti
   } else if (firstPage) {
     changed |= RFArchiveAddDeletedPostComment(json, archived);
   }
+  NSDictionary *commentTemplate = RFArchiveCommentTemplate(json);
   RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
     if ([item[@"__typename"] isEqual:@"DeletedSubredditPost"]) return; // nothing to fill in
     if (item == realPost) return; // made whole already (its author can be null, which looks deleted)
     NSString *name = RFArchiveMissingName(item);
     NSDictionary *copy = name ? archived[name] : nil;
     if (![copy isKindOfClass:NSDictionary.class]) return;
+    if ([item[@"__typename"] isEqual:@"DeletedComment"]) {
+      NSDictionary *whole = RFArchiveDeletedCommentWhole(item, copy, commentTemplate);
+      if (!whole || ![item isKindOfClass:NSMutableDictionary.class]) return;
+      [item removeAllObjects];
+      [item addEntriesFromDictionary:whole];
+      changed = YES;
+      return;
+    }
     NSString *label = RFArchiveReason(item); // the badge says it's recovered
     if ([item[@"__typename"] isEqual:@"Comment"]) {
       NSString *body = copy[@"body"];

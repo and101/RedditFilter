@@ -354,6 +354,45 @@ int main(void) {
     Check([RichBlocks(RFArchiveRichText(@"Hello **world**", nil))[0][@"c"][0] isEqual:(@{@"e" : @"text", @"t" : @"Hello world", @"f" : @[ @[ @1, @6, @5 ] ]})],
           @"Bold only what's between the markers");
 
+    // A comment its author deleted comes as a DeletedComment, with no text, author or time
+    NSDictionary *writer = @{@"__typename" : @"Redditor", @"id" : @"t2_live", @"displayName" : @"live"};
+    NSMutableDictionary *live = [RedditComment(@"t1_live", Content(@"Live one"), nil, NO, writer) mutableCopy];
+    [live addEntriesFromDictionary:@{@"createdAt" : @"2026-12-01T18:15:48.217000+0000", @"score" : @7, @"voteState" : @"UP", @"isSaved" : @YES,
+                                     @"isOwnComment" : @YES, @"permalink" : @"/r/x/comments/p/t/live/", @"isGildable" : @YES,
+                                     @"annotations" : @{@"__typename" : @"CommentAnnotations", @"references" : @[], @"richtext" : @"{}"}}];
+    NSDictionary *deletedNode = @{@"__typename" : @"DeletedComment", @"id" : @"t1_gone", @"initiallyCollapsedReason" : @"DELETED",
+                                  @"isAdminTakedown" : @NO, @"isInitiallyCollapsed" : @YES, @"isRemoved" : @NO, @"moderationInfo" : NSNull.null,
+                                  @"removedByCategory" : @"DELETED"};
+    NSData *thread = JSON(@{@"data" : @{@"postInfoById" : @{@"__typename" : @"SubredditPost", @"id" : @"t3_p", @"commentForest" : @{@"trees" : @[
+      @{@"__typename" : @"CommentTree", @"depth" : @0, @"parentId" : NSNull.null, @"node" : live},
+      @{@"__typename" : @"CommentTree", @"depth" : @1, @"parentId" : @"t1_live", @"node" : deletedNode},
+    ]}}}});
+    Check([RFArchiveMissingNames(thread) isEqual:(@[ @"t1_gone" ])], @"Find comments their authors deleted");
+    NSDictionary *goneCopy = @{@"t1_gone" : @{@"id" : @"gone", @"body" : @"Said &amp; done", @"author" : @"writer", @"author_fullname" : @"t2_writer",
+                                              @"created_utc" : @1796035285, @"score" : @3, @"is_submitter" : @YES,
+                                              @"permalink" : @"/r/x/comments/p/t/gone/"}};
+    NSArray *threadTrees = Parse(RFArchiveRestored(thread, goneCopy))[@"data"][@"postInfoById"][@"commentForest"][@"trees"];
+    NSDictionary *madeWhole = threadTrees[1][@"node"];
+    Check([madeWhole[@"__typename"] isEqual:@"Comment"] && [madeWhole[@"id"] isEqual:@"t1_gone"] &&
+              [madeWhole[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nSaid & done"] && [madeWhole[@"authorInfo"][@"id"] isEqual:@"t2_writer"],
+          [NSString stringWithFormat:@"Make a deleted comment whole from the archive: %@", madeWhole]);
+    Check([madeWhole[@"createdAt"] isEqual:@"2026-11-30T10:41:25.000000+0000"] && [madeWhole[@"score"] isEqual:@3] && [madeWhole[@"isOP"] isEqual:@YES] &&
+              [madeWhole[@"permalink"] isEqual:@"/r/x/comments/p/t/gone/"],
+          [NSString stringWithFormat:@"Give it the archive's time, score, OP mark and link: %@", madeWhole]);
+    Check([madeWhole[@"voteState"] isEqual:@"NONE"] && [madeWhole[@"isSaved"] isEqual:@NO] && [madeWhole[@"isOwnComment"] isEqual:@NO] &&
+              [madeWhole[@"isGildable"] isEqual:@NO] && [madeWhole[@"isInitiallyCollapsed"] isEqual:@NO] && madeWhole[@"removedByCategory"] == NSNull.null &&
+              ![madeWhole[@"annotations"][@"richtext"] isEqual:@"{}"],
+          @"Take nothing of the live comment it's made from that belongs to that comment");
+    Check(madeWhole[@"authorCommunityBadge"] != nil && (madeWhole[@"authorCommunityBadge"] != NSNull.null || [madeWhole[@"authorFlair"][@"text"] isEqual:@"Recovered"]),
+          @"Mark it recovered");
+    Check([threadTrees[0][@"node"] isEqual:live] && [threadTrees[1][@"depth"] isEqual:@1] && [threadTrees[1][@"parentId"] isEqual:@"t1_live"],
+          @"Leave the live comment and the thread's shape alone");
+    Check(RFArchiveRestored(thread, @{@"t1_gone" : @{@"id" : @"gone", @"body" : @"[deleted]", @"created_utc" : @1796035285}}) == nil,
+          @"Leave it deleted when the archive only has it deleted too");
+    NSData *onlyDeleted = JSON(@{@"data" : @{@"postInfoById" : @{@"__typename" : @"SubredditPost", @"id" : @"t3_p", @"commentForest" : @{@"trees" : @[
+      @{@"__typename" : @"CommentTree", @"depth" : @0, @"node" : deletedNode} ]}}}});
+    Check(RFArchiveRestored(onlyDeleted, goneCopy) == nil, @"Leave it deleted without a live comment to make it from");
+
     NSLog(@"ArchiveRestore tests passed");
   }
   return 0;
