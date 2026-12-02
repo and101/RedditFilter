@@ -18,7 +18,7 @@ static id Parse(NSData *data) { return [NSJSONSerialization JSONObjectWithData:d
 static NSDictionary *ProfileAnswer(NSArray *nodes) {
   NSMutableArray *edges = [NSMutableArray array];
   for (NSDictionary *node in nodes) [edges addObject:@{@"__typename" : @"FeedElementEdge", @"node" : node}];
-  return @{@"data" : @{@"profileFeed" : @{@"elements" : @{@"edges" : edges}}}};
+  return @{@"data" : @{@"profileFeed" : @{@"elements" : @{@"edges" : edges, @"pageInfo" : @{@"hasNextPage" : @NO, @"endCursor" : @""}}}}};
 }
 
 static NSArray *RFProfileEdgesForTest(NSData *data) { return Parse(data)[@"data"][@"profileFeed"][@"elements"][@"edges"]; }
@@ -50,6 +50,11 @@ int main(void) {
 
     // Cursors
     Check(RFArchiveCursorTime(RFArchiveCursor(1700000000)) == 1700000000, @"Read back the archive's own cursor");
+    Check(RFArchiveRecoverCursorTime(RFArchiveRecoverCursor(1700000000)) == 1700000000 && RFArchiveRecoverCursor(0) == nil,
+          @"Read back the cursor for the pages after a profile's last one");
+    Check(RFArchiveCursorTime(RFArchiveRecoverCursor(1700000000)) == 0 && RFArchiveRecoverCursorTime(RFArchiveCursor(1700000000)) == 0 &&
+              RFArchiveRecoverCursorTime(@"dDNfMnhiaHFj") == 0 && RFArchiveRecoverCursorTime(nil) == 0,
+          @"Never take one kind of cursor for the other, or Reddit's for either");
     Check(RFArchiveCursorTime(@"dDNfMnhiaHFj") == 0 && RFArchiveCursorTime(nil) == 0 && RFArchiveCursor(0) == nil,
           @"Tell Reddit's cursors from the archive's");
     Check(RFArchiveOldestTime(@[ @{@"created_utc" : @300}, @{@"created_utc" : @100}, @{} ]) == 100, @"Find the oldest item");
@@ -163,6 +168,9 @@ int main(void) {
     Check(RFArchiveProfileWithRecovered(page, nil) == nil && RFArchiveProfileWithRecovered(page, RFArchiveProfilePostsAnswer(nil, @[], NO, nil)) == nil,
           @"Leave the page alone with no recovered cards");
     Check([span[@"hasNextPage"] isEqual:@NO], @"See there's no next page");
+    NSDictionary *noPageInfo = @{@"data" : @{@"profileFeed" : @{@"elements" : @{@"edges" : @[
+      @{@"__typename" : @"FeedElementEdge", @"node" : liveCard(@"t3_new", @"2023-11-20T00:00:00.000000+0000")} ]}}}};
+    Check(RFArchiveProfilePageSpan(JSON(noPageInfo)) == nil, @"See no span when it isn't known whether more comes after a Posts page");
     NSMutableDictionary *more = [ProfileAnswer(@[ liveCard(@"t3_new", @"2023-11-20T00:00:00.000000+0000") ]) mutableCopy];
     NSMutableDictionary *moreData = [more[@"data"] mutableCopy], *feed = [moreData[@"profileFeed"] mutableCopy], *moreElements = [feed[@"elements"] mutableCopy];
     moreElements[@"pageInfo"] = @{@"hasNextPage" : @YES, @"endCursor" : @"next1"};
@@ -217,6 +225,18 @@ int main(void) {
     Check(RFArchiveCommentsPageSpan(JSON(commentsPageAnswer(@[ commentNode(@"t1_new", @"2023-11-20T00:00:00.000000+0000") ], (id)NSNull.null))) == nil &&
               RFArchiveCommentsPageSpan(JSON(commentsPageAnswer(@[ commentNode(@"t1_new", @"2023-11-20T00:00:00.000000+0000") ], @{}))) == nil,
           @"See no span when it isn't known whether more comes after the page");
+    NSDictionary *withCursor = Parse(RFArchiveWithNextCursor(JSON(commentsPageAnswer(@[ commentNode(@"t1_new", @"2023-11-20T00:00:00.000000+0000") ],
+                                                                                   @{@"hasNextPage" : @NO, @"endCursor" : NSNull.null})),
+                                                        RFArchiveRecoverCursor(1690000000)))[@"data"][@"redditorInfoByName"][@"comments"];
+    Check([withCursor[@"pageInfo"][@"hasNextPage"] isEqual:@YES] && [withCursor[@"pageInfo"][@"endCursor"] isEqual:@"RedditFilterRecover:1690000000"] &&
+              [withCursor[@"edges"] count] == 1,
+          [NSString stringWithFormat:@"Give a Comments page a next page: %@", withCursor]);
+    NSDictionary *postsWithCursor = Parse(RFArchiveWithNextCursor(JSON(ProfileAnswer(@[])), @"next2"))[@"data"][@"profileFeed"][@"elements"];
+    Check([postsWithCursor[@"pageInfo"][@"hasNextPage"] isEqual:@YES] && [postsWithCursor[@"pageInfo"][@"endCursor"] isEqual:@"next2"],
+          @"Give a Posts page a next page");
+    Check(RFArchiveWithNextCursor(JSON(@{@"data" : @{}}), @"x") == nil && RFArchiveWithNextCursor(nil, @"x") == nil &&
+              RFArchiveWithNextCursor(JSON(ProfileAnswer(@[])), nil) == nil,
+          @"Give nothing a next page without a list or a cursor");
     NSArray *archivedComments = @[
       @{@"id" : @"newer", @"body" : @"Newer than the page", @"created_utc" : @1700500000, @"link_id" : @"t3_p1", @"author" : @"someone"},
       @{@"id" : @"new", @"body" : @"On the page", @"created_utc" : @1700438400, @"link_id" : @"t3_p1"},

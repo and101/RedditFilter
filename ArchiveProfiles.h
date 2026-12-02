@@ -31,6 +31,15 @@ BOOL RFArchiveIsHiddenProfile(NSString *username, NSString *account);
 NSString *RFArchiveCursor(double before);
 double RFArchiveCursorTime(id cursor);
 
+// The cursor RedditFilter adds to the last page of a profile that isn't hidden, when the archive has
+// more older items than one search gives: the pages after it are only the archive's items older than
+// `before` that Reddit says are gone. And back; 0 for any other cursor (RFArchiveCursor's included).
+NSString *RFArchiveRecoverCursor(double before);
+double RFArchiveRecoverCursorTime(id cursor);
+
+// A Posts or Comments answer with its next page asked for with `cursor`. nil if it has no list.
+NSData *RFArchiveWithNextCursor(NSData *data, NSString *cursor);
+
 // The created time (seconds since 1970) of the oldest of the archive's items, or 0.
 double RFArchiveOldestTime(NSArray<NSDictionary *> *items);
 

@@ -8,6 +8,7 @@
 #import "ArchiveRestore.h"
 
 static NSString *const kRFArchiveCursorPrefix = @"RedditFilterArchive:";
+static NSString *const kRFRecoverCursorPrefix = @"RedditFilterRecover:";
 
 NSDictionary *RFArchiveRequestVariables(NSURLRequest *request) {
   if (!request.HTTPBody.length) return nil;
@@ -80,6 +81,15 @@ NSString *RFArchiveCursor(double before) {
 double RFArchiveCursorTime(id cursor) {
   if (![cursor isKindOfClass:NSString.class] || ![cursor hasPrefix:kRFArchiveCursorPrefix]) return 0;
   return [[cursor substringFromIndex:kRFArchiveCursorPrefix.length] doubleValue];
+}
+
+NSString *RFArchiveRecoverCursor(double before) {
+  return before > 0 ? [kRFRecoverCursorPrefix stringByAppendingFormat:@"%.0f", before] : nil;
+}
+
+double RFArchiveRecoverCursorTime(id cursor) {
+  if (![cursor isKindOfClass:NSString.class] || ![cursor hasPrefix:kRFRecoverCursorPrefix]) return 0;
+  return [[cursor substringFromIndex:kRFRecoverCursorPrefix.length] doubleValue];
 }
 
 double RFArchiveOldestTime(NSArray<NSDictionary *> *items) {
@@ -396,7 +406,9 @@ NSDictionary *RFArchiveProfilePageSpan(NSData *data) {
   pageInfo = [pageInfo isKindOfClass:NSDictionary.class] ? pageInfo[@"profileFeed"] : nil;
   pageInfo = [pageInfo isKindOfClass:NSDictionary.class] ? pageInfo[@"elements"] : nil;
   pageInfo = [pageInfo isKindOfClass:NSDictionary.class] ? pageInfo[@"pageInfo"] : nil;
-  BOOL more = [pageInfo isKindOfClass:NSDictionary.class] && [pageInfo[@"hasNextPage"] isEqual:@YES];
+  // Without it where the page ends isn't known, so nothing could be put in the right place.
+  if (![pageInfo isKindOfClass:NSDictionary.class] || ![pageInfo[@"hasNextPage"] isKindOfClass:NSNumber.class]) return nil;
+  BOOL more = [pageInfo[@"hasNextPage"] boolValue];
   return @{@"posts" : posts, @"oldest" : @(oldest), @"newest" : @(newest), @"hasNextPage" : @(more)};
 }
 
@@ -530,6 +542,20 @@ static NSDictionary *RFCommentsConnection(id json) {
   comments = [comments isKindOfClass:NSDictionary.class] ? comments[@"redditorInfoByName"] : nil;
   comments = [comments isKindOfClass:NSDictionary.class] ? comments[@"comments"] : nil;
   return [comments isKindOfClass:NSDictionary.class] && [comments[@"edges"] isKindOfClass:NSArray.class] ? comments : nil;
+}
+
+NSData *RFArchiveWithNextCursor(NSData *data, NSString *cursor) {
+  if (!data.length || !cursor.length) return nil;
+  NSMutableDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
+  id connection = RFCommentsConnection(json);
+  if (!connection) {
+    connection = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
+    connection = [connection isKindOfClass:NSDictionary.class] ? connection[@"profileFeed"] : nil;
+    connection = [connection isKindOfClass:NSDictionary.class] ? connection[@"elements"] : nil;
+  }
+  if (![connection isKindOfClass:NSMutableDictionary.class]) return nil;
+  connection[@"pageInfo"] = RFPageInfo(cursor);
+  return [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
 }
 
 // A comment's id ("t1_…") and time, or nil.
