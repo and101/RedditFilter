@@ -92,6 +92,35 @@ double RFArchiveRecoverCursorTime(id cursor) {
   return [[cursor substringFromIndex:kRFRecoverCursorPrefix.length] doubleValue];
 }
 
+NSString *RFArchiveRecoverCursorFor(NSArray<NSDictionary *> *items) {
+  double oldest = RFArchiveOldestTime(items);
+  NSString *cursor = RFArchiveRecoverCursor(oldest);
+  if (!cursor) return nil;
+  NSCharacterSet *other = [NSCharacterSet alphanumericCharacterSet].invertedSet;
+  NSMutableArray *seen = [NSMutableArray array];
+  for (NSDictionary *item in items) {
+    id identifier = [item isKindOfClass:NSDictionary.class] ? item[@"id"] : nil;
+    if ([identifier isKindOfClass:NSString.class] && [identifier length] && [identifier rangeOfCharacterFromSet:other].location == NSNotFound &&
+        [item[@"created_utc"] respondsToSelector:@selector(doubleValue)] && [item[@"created_utc"] doubleValue] == oldest)
+      [seen addObject:identifier];
+  }
+  return seen.count ? [cursor stringByAppendingFormat:@":%@", [seen componentsJoinedByString:@","]] : cursor;
+}
+
+NSSet<NSString *> *RFArchiveRecoverCursorSeen(id cursor) {
+  if (RFArchiveRecoverCursorTime(cursor) <= 0) return [NSSet set];
+  NSArray *parts = [[cursor substringFromIndex:kRFRecoverCursorPrefix.length] componentsSeparatedByString:@":"];
+  return parts.count > 1 && [parts[1] length] ? [NSSet setWithArray:[parts[1] componentsSeparatedByString:@","]] : [NSSet set];
+}
+
+NSArray<NSDictionary *> *RFArchiveUnseen(NSArray<NSDictionary *> *items, NSSet<NSString *> *seen) {
+  if (!seen.count) return items;
+  NSMutableArray *unseen = [NSMutableArray array];
+  for (NSDictionary *item in items)
+    if (![item isKindOfClass:NSDictionary.class] || ![item[@"id"] isKindOfClass:NSString.class] || ![seen containsObject:item[@"id"]]) [unseen addObject:item];
+  return unseen;
+}
+
 double RFArchiveOldestTime(NSArray<NSDictionary *> *items) {
   double oldest = 0;
   for (NSDictionary *item in items) {
@@ -690,4 +719,105 @@ NSData *RFArchiveCommentsWithRecovered(NSData *data, NSData *recovered) {
     changed = YES;
   }
   return changed ? [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL] : nil;
+}
+
+#pragma mark - Past the last page
+
+// A post card's or comment's time, or 0 for anything else (or one without a time).
+static double RFItemEdgeTime(id edge) {
+  double time = 0;
+  if (RFCardPost(edge, &time) || RFEdgeComment(edge, &time)) return time;
+  return 0;
+}
+
+// The posts or comments list of an answer read with mutable containers, or nil.
+static NSMutableArray *RFMutableItemEdges(id json) {
+  id edges = RFCommentsConnection(json)[@"edges"] ?: RFProfileEdges(json);
+  return [edges isKindOfClass:NSMutableArray.class] ? edges : nil;
+}
+
+NSDictionary *RFArchiveCutPage(NSData *data, double before) {
+  if (!data.length) return nil;
+  NSMutableDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
+  NSMutableArray *edges = RFMutableItemEdges(json);
+  NSIndexSet *older = before > 0 ? [edges indexesOfObjectsPassingTest:^BOOL(id edge, NSUInteger i, BOOL *stop) {
+    double time = RFItemEdgeTime(edge);
+    return time > 0 && time < before;
+  }] : nil;
+  if (!older.count) return @{@"page" : data, @"held" : @[]};
+  NSArray *held = [edges objectsAtIndexes:older];
+  [edges removeObjectsAtIndexes:older];
+  NSData *page = [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
+  return page ? @{@"page" : page, @"held" : held} : @{@"page" : data, @"held" : @[]};
+}
+
+static NSMutableDictionary<NSString *, NSArray *> *RFHeldEdges(void) {
+  static NSMutableDictionary *held;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ held = [NSMutableDictionary dictionary]; });
+  return held;
+}
+
+static NSMutableArray<NSString *> *RFHeldOrder(void) {
+  static NSMutableArray *order;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ order = [NSMutableArray array]; });
+  return order;
+}
+
+static NSString *RFHeldKey(NSString *kind, NSString *username, NSString *account, NSString *cursor) {
+  NSString *key = RFHiddenProfileKey(username, account);
+  return key && [cursor isKindOfClass:NSString.class] && cursor.length ? [key stringByAppendingFormat:@" %@ %@", kind ?: @"", cursor] : nil;
+}
+
+void RFArchiveHoldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor, NSArray *edges) {
+  NSString *key = RFHeldKey(kind, username, account, cursor);
+  if (!key || !edges.count) return;
+  @synchronized(RFHeldEdges()) {
+    if (!RFHeldEdges()[key]) [RFHeldOrder() addObject:key];
+    RFHeldEdges()[key] = [edges copy];
+    // A few lists' worth: the oldest go first.
+    while (RFHeldOrder().count > 20) {
+      [RFHeldEdges() removeObjectForKey:RFHeldOrder().firstObject];
+      [RFHeldOrder() removeObjectAtIndex:0];
+    }
+  }
+}
+
+NSArray *RFArchiveHeldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor) {
+  NSString *key = RFHeldKey(kind, username, account, cursor);
+  if (!key) return @[];
+  @synchronized(RFHeldEdges()) {
+    return RFHeldEdges()[key] ?: @[];
+  }
+}
+
+NSDictionary *RFArchiveDueEdges(NSArray *held, double before) {
+  NSMutableArray *due = [NSMutableArray array], *rest = [NSMutableArray array];
+  for (id edge in held) {
+    double time = RFItemEdgeTime(edge);
+    [(before <= 0 || time <= 0 || time >= before ? due : rest) addObject:edge];
+  }
+  return @{@"due" : due, @"rest" : rest};
+}
+
+NSData *RFArchiveWithEdges(NSData *page, NSArray *edges) {
+  if (!page.length || !edges.count) return nil;
+  NSMutableDictionary *json = [NSJSONSerialization JSONObjectWithData:page options:NSJSONReadingMutableContainers error:NULL];
+  NSMutableArray *list = RFMutableItemEdges(json);
+  if (!list) return nil;
+  // Each goes before the first item that's older, so the page stays newest first.
+  for (id edge in edges) {
+    double created = RFItemEdgeTime(edge);
+    NSUInteger at = list.count;
+    for (NSUInteger i = 0; created > 0 && i < list.count; i++) {
+      double time = RFItemEdgeTime(list[i]);
+      if (time > 0 && time < created) {
+        at = i;
+        break;
+      }
+    }
+    [list insertObject:edge atIndex:at];
+  }
+  return [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
 }

@@ -849,9 +849,10 @@ static BOOL RFIsAPIHost(NSString *host) {
     // the tab's own with nextCursor, through the filters (Reddit's page has been already). Comments are
     // asked about with LiveCommentsByIds, and the titles of the posts they're on come from the archive,
     // only for those. page is nil when none are gone; asked is NO when there was nothing to ask, or no
-    // way to; failed when Reddit couldn't be asked.
-    void (^goneItems)(NSArray *, NSArray *, NSString *, void (^)(NSData *, BOOL, BOOL)) =
-        ^(NSArray *archived, NSArray *candidates, NSString *next, void (^done)(NSData *page, BOOL asked, BOOL failed)) {
+    // way to; failed when Reddit couldn't be asked. Nothing more is asked once stopped says so (the page
+    // has gone to the app without waiting).
+    void (^goneItems)(NSArray *, NSArray *, NSString *, BOOL (^)(void), void (^)(NSData *, BOOL, BOOL)) =
+        ^(NSArray *archived, NSArray *candidates, NSString *next, BOOL (^stopped)(void), void (^done)(NSData *page, BOOL asked, BOOL failed)) {
           NSURLRequest *lookup = posts ? RFPostDetailsRequestForIds(request, candidates) : RFArchiveCommentsByIdsRequest(request, candidates);
           if (!lookup) return done(nil, NO, NO);
           [[session dataTaskWithRequest:RFOwnRequest(lookup)
@@ -876,6 +877,7 @@ static BOOL RFIsAPIHost(NSString *host) {
                           if (!posts && [item[@"link_id"] isKindOfClass:NSString.class]) [links addObject:item[@"link_id"]];
                         }
                         if (!recovered.count) return done(nil, YES, !ok);
+                        if (stopped && stopped()) return;
                         if (posts) return done(filtered(RFArchiveProfilePostsAnswer(nil, recovered, hideNSFW, next)), YES, NO);
                         void (^insert)(NSDictionary *) = ^(NSDictionary *titles) {
                           done(filtered(RFArchiveUserCommentsAnswer(recovered, titles ?: @{}, next)), YES, NO);
@@ -940,14 +942,18 @@ static BOOL RFIsAPIHost(NSString *host) {
         if (shown()) return; // too late: not worth asking Reddit
         // Reddit's last page, when the archive has more older items than one search gives: the pages
         // after it go on with them.
-        NSString *next = !more && archived.count >= kRFArchiveBatch ? RFArchiveRecoverCursor(RFArchiveOldestTime(archived)) : nil;
+        NSString *next = !more && archived.count >= kRFArchiveBatch ? RFArchiveRecoverCursorFor(archived) : nil;
         NSArray *missing = posts ? RFArchiveMissingProfilePosts(archived, span[@"posts"], oldest, newest)
                                  : RFArchiveMissingProfileComments(archived, span[@"comments"], oldest, newest);
-        goneItems(archived, missing, nil, ^(NSData *recovered, BOOL asked, BOOL failed) {
+        goneItems(archived, missing, nil, shown, ^(NSData *recovered, BOOL asked, BOOL failed) {
           if (shown()) return;
           if (failed) return deliver(nil);
           NSData *page = !recovered ? nil : posts ? RFArchiveProfileWithRecovered(data, recovered) : RFArchiveCommentsWithRecovered(data, recovered);
-          deliver(next ? RFArchiveWithNextCursor(page ?: data, next) : page);
+          if (!next) return deliver(page);
+          // The page's own items older than where the search ended go on the pages after it.
+          NSDictionary *cut = RFArchiveCutPage(page ?: data, RFArchiveOldestTime(archived));
+          RFArchiveHoldEdges(kind, username, account, next, cut[@"held"]);
+          deliver(RFArchiveWithNextCursor(cut[@"page"], next));
         });
       });
     };
@@ -976,26 +982,50 @@ static BOOL RFIsAPIHost(NSString *host) {
                        if (queue) [queue addOperationWithBlock:hand];
                        else hand();
                      };
-                     if (!archiveOn) return finish(nil, NO); // turned off while the list was open: it ends here
+                     // Reddit's own items held back from its last page: the list never ends without them.
+                     NSString *kind = posts ? @"posts" : @"comments";
+                     NSArray *held = RFArchiveHeldEdges(kind, username, account, profileAfter);
+                     void (^end)(void) = ^{
+                       NSData *last = posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, nil) : RFArchiveUserCommentsAnswer(@[], @{}, nil);
+                       finish(RFArchiveWithEdges(last, held), NO);
+                     };
+                     void (^fail)(void) = ^{
+                       if (held.count) end(); // rather than keep Reddit's own waiting on the archive
+                       else finish(nil, YES);
+                     };
+                     if (!archiveOn) return end(); // turned off while the list was open: it ends here
                      static const NSUInteger kRFRecoverSearches = 4;
                      // Handed itself (as me) to go on to the next search.
-                     void (^search)(id, double, NSUInteger) = ^(id me, double before, NSUInteger searches) {
-                       RFArchiveFetchUserPage(posts ? @"posts" : @"comments", username, 0, before, kRFArchiveBatch, ^(NSArray *archived) {
-                         if (!archived) return finish(nil, YES);
+                     // With items already seen from the second the last search ended at, that second is searched
+                     // again without them.
+                     void (^search)(id, double, NSSet *, NSUInteger) = ^(id me, double before, NSSet *seen, NSUInteger searches) {
+                       RFArchiveFetchUserPage(kind, username, 0, seen.count ? before + 1 : before, kRFArchiveBatch, ^(NSArray *found) {
+                         if (!found) return fail();
+                         void (^again)(id, double, NSSet *, NSUInteger) = me;
+                         NSArray *archived = RFArchiveUnseen(found, seen);
+                         BOOL full = found.count >= kRFArchiveBatch;
+                         // A whole search of that second and all seen: on past it.
+                         if (!archived.count && full) return searches + 1 < kRFRecoverSearches ? again(me, before, nil, searches + 1) : end();
                          double oldest = RFArchiveOldestTime(archived);
-                         NSString *next = archived.count >= kRFArchiveBatch ? RFArchiveRecoverCursor(oldest) : nil;
+                         NSString *next = full ? RFArchiveRecoverCursorFor(archived) : nil;
                          NSArray *candidates = posts ? RFArchiveMissingProfilePosts(archived, [NSSet set], 0, 0)
                                                      : RFArchiveMissingProfileComments(archived, [NSSet set], 0, 0);
-                         goneItems(archived, candidates, next, ^(NSData *page, BOOL asked, BOOL failed) {
-                           if (failed) return finish(nil, YES);
-                           if (page && pageCount(page)) return finish(page, NO);
-                           void (^again)(id, double, NSUInteger) = me;
-                           if (next && (asked || !candidates.count) && searches + 1 < kRFRecoverSearches) return again(me, oldest, searches + 1);
-                           finish(nil, NO);
+                         goneItems(archived, candidates, next, nil, ^(NSData *page, BOOL asked, BOOL failed) {
+                           if (failed) return fail();
+                           // The held items from this search's span of time go on this page too.
+                           NSDictionary *due = RFArchiveDueEdges(held, next ? oldest : 0);
+                           if ((page && pageCount(page)) || [due[@"due"] count]) {
+                             NSData *base = page ?: (posts ? RFArchiveProfilePostsAnswer(nil, @[], NO, next) : RFArchiveUserCommentsAnswer(@[], @{}, next));
+                             RFArchiveHoldEdges(kind, username, account, next, due[@"rest"]);
+                             return finish(RFArchiveWithEdges(base, due[@"due"]) ?: base, NO);
+                           }
+                           if (next && (asked || !candidates.count) && searches + 1 < kRFRecoverSearches)
+                             return again(me, oldest, RFArchiveRecoverCursorSeen(next), searches + 1);
+                           end();
                          });
                        });
                      };
-                     search(search, recoverBefore, 0);
+                     search(search, recoverBefore, RFArchiveRecoverCursorSeen(profileAfter), 0);
                    });
     }
     completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {

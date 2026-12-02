@@ -57,10 +57,18 @@ NSString *RFArchiveNextCursor(NSData *data) { return nil; }
 NSString *RFArchiveCursor(double before) { return nil; }
 double RFArchiveCursorTime(id cursor) { return 0; }
 NSString *RFArchiveRecoverCursor(double before) { return nil; }
+NSString *RFArchiveRecoverCursorFor(NSArray *items) { return nil; }
+NSSet *RFArchiveRecoverCursorSeen(id cursor) { return [NSSet set]; }
+NSArray *RFArchiveUnseen(NSArray *items, NSSet *seen) { return items; }
 double RFArchiveRecoverCursorTime(id cursor) {
   return [cursor isKindOfClass:NSString.class] && [cursor hasPrefix:@"RedditFilterRecover:"] ? [[cursor substringFromIndex:20] doubleValue] : 0;
 }
 NSData *RFArchiveWithNextCursor(NSData *data, NSString *cursor) { return nil; }
+NSDictionary *RFArchiveCutPage(NSData *data, double before) { return nil; }
+void RFArchiveHoldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor, NSArray *edges) {}
+NSArray *RFArchiveHeldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor) { return @[]; }
+NSDictionary *RFArchiveDueEdges(NSArray *held, double before) { return @{@"due" : @[], @"rest" : @[]}; }
+NSData *RFArchiveWithEdges(NSData *page, NSArray *edges) { return nil; }
 double RFArchiveOldestTime(NSArray *items) { return 0; }
 void RFArchiveSetCommunityIcon(NSString *url) {}
 NSData *RFArchiveProfilePostsAnswer(NSData *redditAnswer, NSArray *posts, BOOL hideNSFW, NSString *nextCursor) { return nil; }

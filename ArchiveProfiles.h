@@ -37,8 +37,29 @@ double RFArchiveCursorTime(id cursor);
 NSString *RFArchiveRecoverCursor(double before);
 double RFArchiveRecoverCursorTime(id cursor);
 
+// The cursor for the page after these archive items: older than the oldest of them. It names the
+// ones from that second, so the next search can take in that second again (the archive's `before`
+// leaves it out, and more from the same second may come after them) without those.
+NSString *RFArchiveRecoverCursorFor(NSArray<NSDictionary *> *items);
+NSSet<NSString *> *RFArchiveRecoverCursorSeen(id cursor);
+// The items without the seen ones (by archive id).
+NSArray<NSDictionary *> *RFArchiveUnseen(NSArray<NSDictionary *> *items, NSSet<NSString *> *seen);
+
 // A Posts or Comments answer with its next page asked for with `cursor`. nil if it has no list.
 NSData *RFArchiveWithNextCursor(NSData *data, NSString *cursor);
+
+// Reddit's last page is cut where the archive's first search ends, and its posts or comments older
+// than that (`before`, seconds) are held back for the pages after it, so everything stays newest
+// first. RFArchiveCutPage gives {"page": the page without them, "held": their list entries} (nil
+// without data); they're kept with the cursor of the page after it (a few lists' worth, oldest
+// forgotten first) and read back, not taken, so a page asked for again is the same.
+NSDictionary *RFArchiveCutPage(NSData *data, double before);
+void RFArchiveHoldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor, NSArray *edges);
+NSArray *RFArchiveHeldEdges(NSString *kind, NSString *username, NSString *account, NSString *cursor);
+// Of the held entries, {"due": the ones from `before` on (all when before is 0), "rest": the older ones}.
+NSDictionary *RFArchiveDueEdges(NSArray *held, double before);
+// The page with these list entries put in by date. nil without either.
+NSData *RFArchiveWithEdges(NSData *page, NSArray *edges);
 
 // The created time (seconds since 1970) of the oldest of the archive's items, or 0.
 double RFArchiveOldestTime(NSArray<NSDictionary *> *items);

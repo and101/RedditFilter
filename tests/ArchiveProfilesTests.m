@@ -55,6 +55,18 @@ int main(void) {
     Check(RFArchiveCursorTime(RFArchiveRecoverCursor(1700000000)) == 0 && RFArchiveRecoverCursorTime(RFArchiveCursor(1700000000)) == 0 &&
               RFArchiveRecoverCursorTime(@"dDNfMnhiaHFj") == 0 && RFArchiveRecoverCursorTime(nil) == 0,
           @"Never take one kind of cursor for the other, or Reddit's for either");
+    NSArray *tied = @[ @{@"id" : @"a", @"created_utc" : @1700000500}, @{@"id" : @"b", @"created_utc" : @1700000000},
+                       @{@"id" : @"c", @"created_utc" : @1700000000.0}, @{@"id" : @"x,y", @"created_utc" : @1700000000} ];
+    NSString *tiedCursor = RFArchiveRecoverCursorFor(tied);
+    Check([tiedCursor isEqual:@"RedditFilterRecover:1700000000:b,c"] && RFArchiveRecoverCursorTime(tiedCursor) == 1700000000 &&
+              [RFArchiveRecoverCursorSeen(tiedCursor) isEqual:([NSSet setWithArray:@[ @"b", @"c" ]])],
+          [NSString stringWithFormat:@"Name the items from the second the cursor starts at: %@", tiedCursor]);
+    Check([RFArchiveRecoverCursorSeen(RFArchiveRecoverCursor(1700000000)) count] == 0 && [RFArchiveRecoverCursorSeen(@"dDNfMnhiaHFj") count] == 0 &&
+              RFArchiveRecoverCursorFor(@[]) == nil,
+          @"Name none without any");
+    Check([[RFArchiveUnseen(tied, RFArchiveRecoverCursorSeen(tiedCursor)) valueForKey:@"id"] isEqual:(@[ @"a", @"x,y" ])] &&
+              RFArchiveUnseen(tied, [NSSet set]) == tied,
+          @"Leave out the items seen already");
     Check(RFArchiveCursorTime(@"dDNfMnhiaHFj") == 0 && RFArchiveCursorTime(nil) == 0 && RFArchiveCursor(0) == nil,
           @"Tell Reddit's cursors from the archive's");
     Check(RFArchiveOldestTime(@[ @{@"created_utc" : @300}, @{@"created_utc" : @100}, @{} ]) == 100, @"Find the oldest item");
@@ -237,6 +249,50 @@ int main(void) {
     Check(RFArchiveWithNextCursor(JSON(@{@"data" : @{}}), @"x") == nil && RFArchiveWithNextCursor(nil, @"x") == nil &&
               RFArchiveWithNextCursor(JSON(ProfileAnswer(@[])), nil) == nil,
           @"Give nothing a next page without a list or a cursor");
+
+    // Past the last page: Reddit's own items older than where the archive's search ended wait for the
+    // pages after it, so the whole list stays newest first with each item once.
+    NSData *lastPage = JSON(commentsPageAnswer(@[ commentNode(@"t1_live1", @"2023-11-20T00:00:00.000000+0000"),
+                                                  commentNode(@"t1_live2", @"2023-11-10T00:00:00.000000+0000") ],
+                                               @{@"hasNextPage" : @NO, @"endCursor" : NSNull.null}));
+    NSDictionary *cut = RFArchiveCutPage(lastPage, 1700000000); // 2023-11-14
+    NSArray *keptIds = [Parse(cut[@"page"])[@"data"][@"redditorInfoByName"][@"comments"][@"edges"] valueForKeyPath:@"node.id"];
+    Check([keptIds isEqual:(@[ @"t1_live1" ])] && [[cut[@"held"] valueForKeyPath:@"node.id"] isEqual:(@[ @"t1_live2" ])],
+          [NSString stringWithFormat:@"Hold back the last page's items older than the search: %@", keptIds]);
+    Check(RFArchiveCutPage(lastPage, 0)[@"page"] == lastPage && [RFArchiveCutPage(lastPage, 1600000000)[@"held"] count] == 0 &&
+              RFArchiveCutPage(nil, 1) == nil,
+          @"Hold nothing back when nothing is older");
+    RFArchiveHoldEdges(@"comments", @"Someone", @"acct", @"RedditFilterRecover:1700000000", cut[@"held"]);
+    Check([[RFArchiveHeldEdges(@"comments", @"someone", @"acct", @"RedditFilterRecover:1700000000") valueForKeyPath:@"node.id"] isEqual:(@[ @"t1_live2" ])] &&
+              [RFArchiveHeldEdges(@"comments", @"someone", @"acct", @"RedditFilterRecover:1700000000") count] == 1,
+          @"Keep held items for the page after, and give them again when it's asked for again");
+    Check([RFArchiveHeldEdges(@"posts", @"someone", @"acct", @"RedditFilterRecover:1700000000") count] == 0 &&
+              [RFArchiveHeldEdges(@"comments", @"someone", @"other", @"RedditFilterRecover:1700000000") count] == 0,
+          @"Keep held items to their tab and account");
+    NSArray *held = RFArchiveHeldEdges(@"comments", @"someone", @"acct", @"RedditFilterRecover:1700000000");
+    // The first page after it reaches 2023-11-12 (next cursor there): live2 (11-10) isn't due yet.
+    NSDictionary *notYet = RFArchiveDueEdges(held, 1699747200);
+    Check([notYet[@"due"] count] == 0 && [notYet[@"rest"] count] == 1, @"Keep a held item for a later page");
+    // The last one reaches back past it.
+    NSDictionary *due = RFArchiveDueEdges(held, 0);
+    NSData *recoveredPage = JSON(commentsPageAnswer(@[ commentNode(@"t1_gone1", @"2023-11-11T00:00:00.000000+0000"),
+                                                       commentNode(@"t1_gone2", @"2023-11-01T00:00:00.000000+0000") ],
+                                                    @{@"hasNextPage" : @NO, @"endCursor" : NSNull.null}));
+    NSArray *joined = [Parse(RFArchiveWithEdges(recoveredPage, due[@"due"]))[@"data"][@"redditorInfoByName"][@"comments"][@"edges"]
+        valueForKeyPath:@"node.id"];
+    Check([due[@"due"] count] == 1 && [joined isEqual:(@[ @"t1_gone1", @"t1_live2", @"t1_gone2" ])],
+          [NSString stringWithFormat:@"Put held items back by date on the page they're due on: %@", joined]);
+    NSData *emptyLast = RFArchiveUserCommentsAnswer(@[], @{}, nil);
+    Check([[Parse(RFArchiveWithEdges(emptyLast, held))[@"data"][@"redditorInfoByName"][@"comments"][@"edges"] valueForKeyPath:@"node.id"]
+              isEqual:(@[ @"t1_live2" ])] &&
+              RFArchiveWithEdges(emptyLast, @[]) == nil,
+          @"End the list with whatever is still held");
+    NSData *postsLast = JSON(ProfileAnswer(@[ liveCard(@"t3_a", @"2023-11-20T00:00:00.000000+0000"), liveCard(@"t3_b", @"2023-11-10T00:00:00.000000+0000") ]));
+    NSDictionary *postsCut = RFArchiveCutPage(postsLast, 1700000000);
+    Check([[RFProfileEdgesForTest(postsCut[@"page"]) valueForKeyPath:@"node.groupId"] isEqual:(@[ @"t3_a" ])] && [postsCut[@"held"] count] == 1 &&
+              [[RFProfileEdgesForTest(RFArchiveWithEdges(RFArchiveProfilePostsAnswer(nil, @[], NO, nil), postsCut[@"held"])) valueForKeyPath:@"node.groupId"]
+                  isEqual:(@[ @"t3_b" ])],
+          @"Hold back and hand out post cards the same way");
     NSArray *archivedComments = @[
       @{@"id" : @"newer", @"body" : @"Newer than the page", @"created_utc" : @1700500000, @"link_id" : @"t3_p1", @"author" : @"someone"},
       @{@"id" : @"new", @"body" : @"On the page", @"created_utc" : @1700438400, @"link_id" : @"t3_p1"},
