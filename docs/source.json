@@ -40,14 +40,14 @@
       ],
       "versions": [
         {
-          "version": "2026.46.0",
-          "buildVersion": "676861",
-          "marketingVersion": "1.4.1 (Reddit 2026.46.0)",
-          "date": "2026-11-25",
-          "localizedDescription": "RedditFilter 1.4.1, built for Reddit 2026.46.0.\n\nNew in 1.4.1\n\n• Swipe posts: in feeds, swipe a post left to upvote it, or further to downvote it, and swipe right to save it. Repeat the same swipe to undo it. Profiles keep Reddit's own swipes. It's off by default.\n• Swipe gestures: the new name for the Collapsing comments page, where Swipe posts is. Swipe haptics now covers swipes on both posts and comments.\n• Start on Following: where Home has the For You and Following tabs, open Home on Following every time instead of the tab you last used. It's on the Posts and ads page, and only shows for accounts with those tabs.\n• Add the source: add RedditFilter to AltStore, SideStore, Feather or Signet with the buttons in the README, and new releases appear there.\n• Diagnostics is easier to read: one line for each check, with the details a tap away.\n• Settings text is shorter and clearer. Reopen community and post is now Reopen screens.\n• Backups include the new switches.\n\nFixes\n\n• Repeated posts on Home: Block trackers no longer stops Reddit's own usage data, as Home uses it to leave out posts you've already scrolled past. Other known analytics, crash report and ad trackers are still blocked.\n• Ads in search results that Reddit puts inside a list of results are now hidden with Promoted.\n• Logging in: reddit.com's feed and its ads no longer show for a moment as the login finishes.\n• iPhone Duo: scrolling back up in RedditFilter's settings no longer jumps on the closed screen.\n• Going back to a settings page no longer leaves a gap at the top.\n• Changing Scores or Awards now also applies to posts and comments that were already loaded and kept.\n• Some Reddit links opened from Safari no longer go missing.\n• Settings scrolling in Diagnostics no longer reports problems that aren't there.\n• Smaller stability and speed fixes.",
-          "downloadURL": "https://github.com/and101/RedditFilter/releases/download/v2026.46.0-1.4.1/RedditFilter_2026.46.0-1.4.1.ipa",
-          "size": 145313136,
-          "sha256": "32ae920fc45ff0022763a9b61980b74c3d9d06a454a5ac9e30c0d4144f73cc5b",
+          "version": "2026.48.0",
+          "buildVersion": "681739",
+          "marketingVersion": "1.4.2 (Reddit 2026.48.0)",
+          "date": "2026-12-02",
+          "localizedDescription": "RedditFilter 1.4.2, built for Reddit 2026.48.0.\n\nNew in 1.4.2\n\n• Sort Following: adds a sort menu to the Following tab: Best, New, Hot, or Top and Controversial for the past hour, day, week, month, year or all time. It's on the Posts and ads page. Restart Reddit after turning it on or off.\n• Show removed: shows the original text of removed and deleted comments, and the title and text of removed posts, when they can be found in Arctic Shift, a public archive of Reddit. A post its author deleted is shown in full, and so are comments their authors deleted. Recovered ones are marked. It sends the archive the IDs of the removed posts and comments you open, so it's off by default.\n• Profiles too: fills the Posts and Comments tabs of profiles that hide them with what the archive saved. On other profiles, posts and comments that were deleted or removed are put back where they were, when the tab is sorted by New, and the list goes on past Reddit's last page when the archive has more. It sends the archive the usernames of the profiles you open.\n• Experimental features now opens two pages: Feed position (Keep feed position, Reopen screens and their options) and Archive (Show removed and Profiles too).\n• Diagnostics has two new checks: Archive, which shows whether Arctic Shift and Reddit's lookups are answering, and Other post page parts, which lists parts of a post page RedditFilter doesn't recognise.\n• Backups include the new switches.\n\nFixes\n\n• Reddit 2026.48.0: the full text of feed posts loads again, and Reopen screens finds searches again.\n• Ads on post pages: the conversation ads Reddit 2026.48.0 can add among a post's parts are now hidden with Promoted.",
+          "downloadURL": "https://github.com/and101/RedditFilter/releases/download/v2026.48.0-1.4.2/RedditFilter_2026.48.0-1.4.2.ipa",
+          "size": 148832961,
+          "sha256": "7229533047fa0e278c32008b926abf90588574548442c0342b57ae283b6716ef",
           "minOSVersion": "16.0"
         }
       ],
