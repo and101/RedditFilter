@@ -52,6 +52,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.archiveProfiles = prefs.archiveRestore && [defaults boolForKey:kRedditFilterArchiveProfiles];
   prefs.followingSort = [defaults boolForKey:kRedditFilterFollowingSort];
   prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
+  prefs.mediaSameSubreddit = [defaults boolForKey:kRedditFilterMediaSameSubreddit];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
   // Keep feed position: the kept posts were filtered with the old settings, so a change forgets them
   // (otherwise posts the new settings hide could come back). Not at launch, only when they change.
@@ -273,6 +274,36 @@ static BOOL RFIsOK(NSURLResponse *response, NSError *error) {
 // How long a page waits for RedditFilter's extra steps (RedGIFs videos, full post text, the next
 // page) before it's shown without the ones that haven't finished.
 static const double kRFExtraStepsDeadline = 5.0;
+
+#pragma mark - Stay in the subreddit
+
+// A page of the full-screen viewer's next posts with only the subreddit's own. Reddit mixes in posts
+// from similar subreddits, about half of each page, so a page left short asks for the next one too (a
+// few at most), and the app gets them together, with the last one's cursor to carry on from.
+static const NSUInteger kRFMediaPageMinPosts = 5;
+static const int kRFMediaPageMaxExtra = 3;
+
+static void RFMediaPageStep(NSURLSession *session, NSURLRequest *request, NSSet<NSString *> *communities,
+                            NSData *earlier, NSURLResponse *firstResponse, int extra, NSData *data,
+                            NSURLResponse *response, NSError *error,
+                            void (^appHandler)(NSData *, NSURLResponse *, NSError *)) {
+  if (!RFIsOK(response, error)) {
+    if (earlier) return appHandler(earlier, firstResponse, nil); // what it had before the extra page failed
+    return appHandler(data, response, error);
+  }
+  NSUInteger posts = 0;
+  NSString *next = nil;
+  NSData *page = RFMediaPageInCommunities(data, communities, earlier, &posts, &next);
+  if (!page) return appHandler(earlier ?: data, firstResponse ?: response, nil);
+  NSURLRequest *more = posts < kRFMediaPageMinPosts && extra < kRFMediaPageMaxExtra ? RFMediaFeedRequestAfter(request, next) : nil;
+  if (!more) return appHandler(page, firstResponse ?: response, nil);
+  NSURLResponse *first = firstResponse ?: response;
+  [[session dataTaskWithRequest:RFOwnRequest(more)
+              completionHandler:^(NSData *moreData, NSURLResponse *moreResponse, NSError *moreError) {
+                RFMediaPageStep(session, more, communities, page, first, extra + 1, moreData, moreResponse, moreError,
+                                appHandler);
+              }] resume];
+}
 
 #pragma mark - A live post to copy a deleted one from
 
@@ -1095,6 +1126,22 @@ static BOOL RFIsAPIHost(NSString *host) {
     };
   }
 
+  // Stay in the subreddit: the full-screen viewer opened from a subreddit only moves through its posts.
+  // Wraps the app's handler, so it gets each page after the filters below have been through it.
+  NSSet<NSString *> *mediaCommunities =
+      completionHandler && prefs.mediaSameSubreddit && !ownRequest &&
+              ([operation isEqualToString:@"RecommendedMedia"] || [operation isEqualToString:@"OptimizedRecommendedMedia"])
+          ? RFMediaFeedCommunities(RFArchiveRequestVariables(request))
+          : nil;
+  if (mediaCommunities) {
+    void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
+    NSURLSession *session = self;
+    NSURLRequest *mediaRequest = request;
+    completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
+      RFMediaPageStep(session, mediaRequest, mediaCommunities, nil, nil, 0, data, response, error, appHandler);
+    };
+  }
+
   if (!completionHandler || !RFPrefsAnyEnabled(prefs) || !RFIsAPIHost(host)) return %orig(request, completionHandler);
 
   if ([operation isEqualToString:@"FeedPostDetailsByIds"]) RFRememberPostDetailsRequest(request);
@@ -1361,6 +1408,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterArchiveProfiles : @NO,
     kRedditFilterBlockTrackers : @NO,
     kRedditFilterClassicCommentViewer : @NO,
+    kRedditFilterMediaSameSubreddit : @NO,
   }];
   RFReloadPreferences();
   if (globalPrefs.promoted || globalPrefs.followingSort || globalPrefs.classicCommentViewer) RFCleanCachedExperiments();

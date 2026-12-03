@@ -65,6 +65,7 @@ To get it, see [Install](#install).
 - **Swipe to collapse**: swipe a comment to collapse it and its replies, or swipe further to collapse the whole thread. Choose left, right or both, with optional haptics. **Tap to collapse too** keeps tap and long press, and **AutoMod** always collapses AutoMod comments.
 - **Swipe posts**: in feeds, swipe a post left to upvote it, or further to downvote it, and swipe right to save it. Swiping again removes the vote or unsaves the post. Profiles keep Reddit's own swipes. It's on the **Swipe gestures** page.
 - **Classic comment viewer**: brings back the full-screen viewer for pictures and videos where swiping up opens the comments and swiping sideways shows the next post, instead of Reddit's vertical feed of posts. It's on the **Swipe gestures** page and off by default. Close and reopen Reddit after changing it.
+- **Stay in the subreddit**: when you open a picture or video from a subreddit, swiping to the next post stays in that subreddit, instead of moving on to posts from similar ones. It's on the **Swipe gestures** page too.
 - **Play RedGIFs directly**: Reddit's copies of RedGIFs videos have no sound, so this plays the originals from RedGIFs instead. **Prefer SD** and **Prefer SD on mobile data** keep data use down. Your device connects to RedGIFs directly, and Reddit's silent version plays if RedGIFs can't be reached.
 
 ### Experimental features
