@@ -12,6 +12,6 @@ cd "$(dirname "$0")/.."
 export DEVELOPER_DIR
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/redditfilter-replay.XXXXXX")
 trap 'rm -rf "$test_dir"' EXIT HUP INT TERM
-xcrun --sdk macosx clang -fobjc-arc -fblocks -framework Foundation -I. \
-  -x objective-c DebugMenu.x -x none JSONFilter.m RFStats.m RFVersion.m tests/Replay.m -o "$test_dir/Replay"
+xcrun --sdk macosx clang -fobjc-arc -fblocks -framework Foundation -Isrc \
+  -x objective-c src/DebugMenu.x -x none src/JSONFilter.m src/RFStats.m src/RFVersion.m tests/Replay.m -o "$test_dir/Replay"
 "$test_dir/Replay" "$folder" ${2:+"$2"}

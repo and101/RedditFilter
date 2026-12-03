@@ -77,10 +77,10 @@ else
       sed -n 's/^< /  - /p; s/^> /  + /p' || true)
     [ -z "$changes" ] && continue
     case $section in
-      hosts) why="a new Reddit address skips the hook unless RFIsAPIHost in Tweak.xm accepts it" ;;
+      hosts) why="a new Reddit address skips the hook unless RFIsAPIHost in src/Tweak.xm accepts it" ;;
       url-session) why="requests made through a call the hook doesn't cover are never filtered" ;;
       network-experiments) why="an experiment can move some users onto a different address or client" ;;
-      ad-schema) why="a new ad type or field may need filtering in JSONFilter.m" ;;
+      ad-schema) why="a new ad type or field may need filtering in src/JSONFilter.m" ;;
       ad-locations) why="an ad asked for somewhere new may be somewhere the filter doesn't look" ;;
       feed-fields) why="Reddit drops the page if a card RedditFilter emptied or made lacks a field its query asks for" ;;
     esac

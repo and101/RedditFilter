@@ -26,18 +26,18 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = RedditFilter
 
-$(TWEAK_NAME)_FILES = $(wildcard *.x*) $(wildcard *.m)
-$(TWEAK_NAME)_CFLAGS = -fobjc-arc -Iinclude -Wno-module-import-in-extern-c
+$(TWEAK_NAME)_FILES = $(wildcard src/*.x*) $(wildcard src/*.m)
+$(TWEAK_NAME)_CFLAGS = -fobjc-arc -Isrc -Isrc/include -Wno-module-import-in-extern-c
 $(TWEAK_NAME)_FRAMEWORKS = UIKit QuartzCore WebKit SafariServices Network UniformTypeIdentifiers
 
 $(TWEAK_NAME)_CFLAGS += -DRF_VERSION='"$(RF_VERSION)"'
 
-# Sideloaded builds log in through the browser even from the app's own login form (LoginHelper.x)
+# Sideloaded builds log in through the browser even from the app's own login form (src/LoginHelper.x)
 ifeq ($(SIDELOADED),1)
   $(TWEAK_NAME)_CFLAGS += -DRF_SIDELOADED=1
 endif
 
-# Login notes in the device log (Tweak.xm): off unless you build with DEBUG_MENU=1.
+# Login notes in the device log (src/Tweak.xm): off unless you build with DEBUG_MENU=1.
 # The Diagnostics section is in every build, behind its own switch.
 ifeq ($(DEBUG_MENU),1)
   $(TWEAK_NAME)_CFLAGS += -DREDDITFILTER_DEBUG=1
@@ -57,7 +57,7 @@ include $(THEOS_MAKE_PATH)/tweak.mk
 
 
 ifeq ($(SIDELOADED),1)
-# The app's Info.plist gets the redditfilter:// link type (see SafariLinks.x), and the extension
+# The app's Info.plist gets the redditfilter:// link type (see src/SafariLinks.x), and the extension
 # gets the app's version, as iOS expects.
 before-package::
 	@rm -rf "$(RESOURCES_DIR)" && mkdir -p "$(RESOURCES_DIR)"

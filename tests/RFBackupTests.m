@@ -75,7 +75,7 @@ int main(void) {
           @"snapshot reflects the imported since date");
 
     // Every #define in PreferenceKeys.h must be carried by a backup.
-    NSString *header = [NSString stringWithContentsOfFile:@"PreferenceKeys.h"
+    NSString *header = [NSString stringWithContentsOfFile:@"src/PreferenceKeys.h"
                                                  encoding:NSUTF8StringEncoding
                                                     error:&error];
     Check(header.length > 0, @"read PreferenceKeys.h");
