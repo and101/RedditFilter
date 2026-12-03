@@ -35,7 +35,7 @@ static id RFValueAtPath(id root, NSString *path) {
 
 BOOL RFPrefsAnyEnabled(RFPrefs p) {
   return p.promoted || p.recommended || p.nsfw || p.awards || p.scores || p.automod || p.videosForYou || p.extraCards || p.keywords ||
-         p.redgifsDirect || p.followingSort;
+         p.redgifsDirect || p.followingSort || p.classicCommentViewer;
 }
 
 #pragma mark - Counting what's hidden
@@ -749,6 +749,18 @@ static NSSet<NSString *> *RFAdLeakExperiments(void) {
   return set;
 }
 
+// The full-screen media viewer as a vertical feed, where swiping up shows the next post. Without these
+// the viewer is the earlier one: swipe up for the comments, sideways for the next post. Matched by
+// prefix, as Reddit numbers each stage (ios_fbp_reimagine_m2, ios_fbp_reimagine_m3a, ...).
+static BOOL RFIsVerticalViewerExperiment(NSString *name) {
+  return [name hasPrefix:@"ios_fbp_reimagine"] || [name hasPrefix:@"ios_fbp_m2_m3"];
+}
+
+static BOOL RFDropsExperiment(NSString *name, RFPrefs prefs) {
+  if (prefs.promoted && [RFAdLeakExperiments() containsObject:name]) return YES;
+  return prefs.classicCommentViewer && RFIsVerticalViewerExperiment(name);
+}
+
 // Following sort: Reddit's own Best/New menu on the Following tab, which it only shows to accounts in
 // this experiment. Given to the account here, as the server would.
 static NSString *const kRFFollowingSortExperiment = @"ios_for_you_following_sort_dropdown";
@@ -758,9 +770,10 @@ static NSString *const kRFAddedVariantId = @"0"; // marks a variant RedditFilter
 // can put it back in the app's cache before the server's next answer does.
 static NSString *const kRFSwitchedSortVariantKey = @"RFSwitchedFollowingSortVariant";
 
-// Edits a list of variants for the settings: drops the ad-leaking experiments (the app then treats
-// them as not assigned) and, with Following sort on, puts the account in the sort menu's experiment.
-// With it off, takes out the variant added here, and puts back the server's own if it was switched.
+// Edits a list of variants for the settings: drops the ad-leaking and vertical viewer experiments (the
+// app then treats them as not assigned) and, with Following sort on, puts the account in the sort menu's
+// experiment. With it off, takes out the variant added here, and puts back the server's own if it was
+// switched.
 static BOOL RFAdjustExperiments(NSMutableDictionary *container, NSString *key, RFPrefs prefs) {
   NSArray *variants = RFArray(container[key]);
   if (!variants) return NO;
@@ -768,7 +781,7 @@ static BOOL RFAdjustExperiments(NSMutableDictionary *container, NSString *key, R
   BOOL changed = NO, hasSort = NO;
   for (__strong id item in variants) {
     NSString *name = RFString(RFDict(item)[@"experimentName"]) ?: @"";
-    if (prefs.promoted && [RFAdLeakExperiments() containsObject:name]) {
+    if (RFDropsExperiment(name, prefs)) {
       changed = YES;
       continue;
     }

@@ -154,6 +154,31 @@ int main(void) {
     Check(RFFeedRequestInSort([NSURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]], @"TOP", @"WEEK") == nil,
           @"Leave a request without a body alone");
 
+    // Classic comment viewer: the vertical media feed experiments go, whatever their stage.
+    RFPrefs classic = {.classicCommentViewer = YES};
+    NSDictionary *reimagineM2 = @{@"experimentName": @"ios_fbp_reimagine_m2", @"name": @"enabled"};
+    NSDictionary *reimagineM3 = @{@"experimentName": @"ios_fbp_reimagine_m3a", @"name": @"variant_1"};
+    NSDictionary *m2m3 = @{@"experimentName": @"ios_fbp_m2_m3_bridge", @"name": @"enabled"};
+    NSDictionary *viewerExperiments =
+        @{@"data": @{@"experimentVariants": @[reimagineM2, otherVariant, reimagineM3, deferVariant, m2m3]}};
+    Check(RFPrefsAnyEnabled(classic), @"Classic comment viewer counts as a filter");
+    Check([Filter(viewerExperiments, @"GetAllExperimentVariants", classic)[@"data"][@"experimentVariants"]
+              isEqual:(@[otherVariant, deferVariant])],
+          @"Drop the vertical viewer experiments, keep the rest");
+    Check([Filter(viewerExperiments, @"GetAllExperimentVariants", ads)[@"data"][@"experimentVariants"]
+              isEqual:(@[reimagineM2, otherVariant, reimagineM3, m2m3])],
+          @"Keep the vertical viewer with the switch off");
+    RFPrefs adsAndClassic = {.promoted = YES, .classicCommentViewer = YES};
+    Check([Filter(viewerExperiments, @"GetAllExperimentVariants", adsAndClassic)[@"data"][@"experimentVariants"]
+              isEqual:@[otherVariant]],
+          @"Drop both kinds together");
+    NSDictionary *viewerCache = @{@"metadata": @{@"identifier": @"t2_x"}, @"variants": @[reimagineM3, otherVariant]};
+    NSData *viewerCacheData = [NSJSONSerialization dataWithJSONObject:viewerCache options:0 error:NULL];
+    NSDictionary *cleanedViewerCache =
+        [NSJSONSerialization JSONObjectWithData:RFCachedExperimentsForPrefs(viewerCacheData, classic) options:0 error:NULL];
+    Check([cleanedViewerCache[@"variants"] isEqual:@[otherVariant]], @"Clean the vertical viewer from the cache");
+    Check(RFCachedExperimentsForPrefs(viewerCacheData, ads) == nil, @"Leave the cached viewer with the switch off");
+
     NSArray *cards = @[
       Card(@{@"__typename": @"IndicatorsCell", @"indicators": @[@"NSFW"]}),
       Card(@{@"__typename": @"TitleWithThumbnailCell", @"indicatorsCell": @{@"indicators": @[@"nsfw"]}}),

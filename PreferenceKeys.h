@@ -36,6 +36,7 @@
 #define kRedditFilterRestoreAfterSwipe @"kRedditFilterRestoreAfterSwipe" // restore even after Reddit was swiped away
 #define kRedditFilterRestoreHours @"kRedditFilterRestoreHours" // restore for 12 or 24 hours after leaving, 0 = always
 #define kRedditFilterSafariLinks @"kRedditFilterSafariLinks"
+#define kRedditFilterClassicCommentViewer @"kRedditFilterClassicCommentViewer" // full-screen media: swipe up for the comments
 #define kRedditFilterCheckUpdates @"kRedditFilterCheckUpdates"
 #define kRedditFilterArchiveProfiles @"kRedditFilterArchiveProfiles" // with Show removed: fill hidden profiles from the archive
 #define kRedditFilterArchiveRestore @"kRedditFilterArchiveRestore" // put back removed posts' and comments' text from an archive

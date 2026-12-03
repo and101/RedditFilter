@@ -51,6 +51,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.archiveRestore = [defaults boolForKey:kRedditFilterArchiveRestore];
   prefs.archiveProfiles = prefs.archiveRestore && [defaults boolForKey:kRedditFilterArchiveProfiles];
   prefs.followingSort = [defaults boolForKey:kRedditFilterFollowingSort];
+  prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
   // Keep feed position: the kept posts were filtered with the old settings, so a change forgets them
   // (otherwise posts the new settings hide could come back). Not at launch, only when they change.
@@ -1228,9 +1229,13 @@ static BOOL RFIsAPIHost(NSString *host) {
 
 // Reddit keeps each account's experiments in <group container>/Library/Application Support/<account>/
 // ExperimentVariants and applies them at launch, before it fetches fresh ones. Cleaned here so the
-// ad-leaking experiments are gone from the first launch, not just the one after. Returns YES if any
-// were removed (an app that has already read them keeps using them until it's reopened).
+// experiments RedditFilter removes (ad-leaking ones, the vertical media viewer) are gone from the first
+// launch, not just the one after. Returns YES if any were removed (an app that has already read them
+// keeps using them until it's reopened).
 BOOL RFCleanCachedExperiments(void) {
+  os_unfair_lock_lock(&globalPrefsLock);
+  RFPrefs prefs = globalPrefs;
+  os_unfair_lock_unlock(&globalPrefsLock);
   BOOL removed = NO;
   NSFileManager *fm = NSFileManager.defaultManager;
   NSString *group = @"group.com.reddit.Reddit";
@@ -1244,7 +1249,7 @@ BOOL RFCleanCachedExperiments(void) {
     NSString *support = [container stringByAppendingPathComponent:@"Library/Application Support"];
     for (NSString *account in [fm contentsOfDirectoryAtPath:support error:nil]) {
       NSString *path = [[support stringByAppendingPathComponent:account] stringByAppendingPathComponent:@"ExperimentVariants"];
-      NSData *cleaned = RFCachedExperimentsForPrefs([NSData dataWithContentsOfFile:path], globalPrefs);
+      NSData *cleaned = RFCachedExperimentsForPrefs([NSData dataWithContentsOfFile:path], prefs);
       if (cleaned && [cleaned writeToFile:path options:NSDataWritingAtomic error:nil]) removed = YES;
     }
   }
@@ -1336,9 +1341,10 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterArchiveRestore : @NO,
     kRedditFilterArchiveProfiles : @NO,
     kRedditFilterBlockTrackers : @NO,
+    kRedditFilterClassicCommentViewer : @NO,
   }];
   RFReloadPreferences();
-  if (globalPrefs.promoted || globalPrefs.followingSort) RFCleanCachedExperiments();
+  if (globalPrefs.promoted || globalPrefs.followingSort || globalPrefs.classicCommentViewer) RFCleanCachedExperiments();
 
   %init;
   %init(SwiftClasses, Post = CoreClass(@"Post"), Comment = CoreClass(@"Comment"));

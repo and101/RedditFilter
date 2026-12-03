@@ -109,6 +109,8 @@ ios_for_you_following_sort_dropdown
 # Following sort's Top (FollowingSort.x): the Following tab, its sort menu and its feed's list
 feed-chip-id.following
 reddit_feed__content_view_following_surface
+# Vertical media viewer, removed with Classic comment viewer on (prefix match in JSONFilter.m)
+ios_fbp_reimagine_m2
 # Browser login (Tweak.xm)
 /auth/v2/login/password
 /auth/v2/oauth/access-token/session
