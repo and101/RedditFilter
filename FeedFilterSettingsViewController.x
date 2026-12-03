@@ -631,7 +631,7 @@ static NSString *RFFooterText(id settings, NSInteger section) {
                @"vertical feed of posts. Your account already has this viewer, so this keeps it if Reddit "
                @"switches you over.";
       return @"In full screen, swipe up for the comments and sideways for the next post, instead of Reddit's "
-             @"vertical feed of posts. Takes a restart of Reddit.";
+             @"vertical feed of posts. Close and reopen Reddit after changing this.";
     case RFSectionPostSwipe:
       return @"In feeds, swipe a post left to upvote or further left to downvote. Swipe right to save. "
              @"Repeat the same swipe to undo it. Profiles keep Reddit's own swipes.";
