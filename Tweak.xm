@@ -1228,15 +1228,9 @@ static BOOL RFIsAPIHost(NSString *host) {
 #pragma mark - Cached experiments
 
 // Reddit keeps each account's experiments in <group container>/Library/Application Support/<account>/
-// ExperimentVariants and applies them at launch, before it fetches fresh ones. Cleaned here so the
-// experiments RedditFilter removes (ad-leaking ones, the vertical media viewer) are gone from the first
-// launch, not just the one after. Returns YES if any were removed (an app that has already read them
-// keeps using them until it's reopened).
-BOOL RFCleanCachedExperiments(void) {
-  os_unfair_lock_lock(&globalPrefsLock);
-  RFPrefs prefs = globalPrefs;
-  os_unfair_lock_unlock(&globalPrefsLock);
-  BOOL removed = NO;
+// ExperimentVariants and applies them at launch, before it fetches fresh ones.
+static NSArray<NSString *> *RFExperimentCachePaths(void) {
+  NSMutableArray<NSString *> *paths = [NSMutableArray array];
   NSFileManager *fm = NSFileManager.defaultManager;
   NSString *group = @"group.com.reddit.Reddit";
   NSMutableOrderedSet<NSString *> *containers = [NSMutableOrderedSet orderedSet];
@@ -1247,13 +1241,38 @@ BOOL RFCleanCachedExperiments(void) {
                                                [@"Documents/FakeGroupContainers" stringByAppendingPathComponent:group]]];
   for (NSString *container in containers) {
     NSString *support = [container stringByAppendingPathComponent:@"Library/Application Support"];
-    for (NSString *account in [fm contentsOfDirectoryAtPath:support error:nil]) {
-      NSString *path = [[support stringByAppendingPathComponent:account] stringByAppendingPathComponent:@"ExperimentVariants"];
-      NSData *cleaned = RFCachedExperimentsForPrefs([NSData dataWithContentsOfFile:path], prefs);
-      if (cleaned && [cleaned writeToFile:path options:NSDataWritingAtomic error:nil]) removed = YES;
-    }
+    for (NSString *account in [fm contentsOfDirectoryAtPath:support error:nil])
+      [paths addObject:[[support stringByAppendingPathComponent:account] stringByAppendingPathComponent:@"ExperimentVariants"]];
+  }
+  return paths;
+}
+
+// Cleaned here so the experiments RedditFilter removes (ad-leaking ones, the vertical media viewer) are
+// gone from the first launch, not just the one after. Returns YES if any were removed (an app that has
+// already read them keeps using them until it's reopened).
+BOOL RFCleanCachedExperiments(void) {
+  os_unfair_lock_lock(&globalPrefsLock);
+  RFPrefs prefs = globalPrefs;
+  os_unfair_lock_unlock(&globalPrefsLock);
+  BOOL removed = NO;
+  for (NSString *path in RFExperimentCachePaths()) {
+    NSData *cleaned = RFCachedExperimentsForPrefs([NSData dataWithContentsOfFile:path], prefs);
+    if (cleaned && [cleaned writeToFile:path options:NSDataWritingAtomic error:nil]) removed = YES;
   }
   return removed;
+}
+
+// YES when Reddit's cached experiments say this device's accounts already have the classic viewer: at
+// least one cache was read and none puts its account in the vertical one. Only meaningful with Classic
+// comment viewer off, as that removes the experiment from the cache.
+BOOL RFAccountsHaveClassicViewer(void) {
+  BOOL read = NO;
+  for (NSString *path in RFExperimentCachePaths()) {
+    int viewer = RFCachedVerticalViewer([NSData dataWithContentsOfFile:path]);
+    if (viewer == 1) return NO;
+    if (viewer == 0) read = YES;
+  }
+  return read;
 }
 
 #pragma mark - Swift model and UI hooks

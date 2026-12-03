@@ -849,6 +849,15 @@ NSData *RFCachedExperimentsForPrefs(NSData *data, RFPrefs prefs) {
   return [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
 }
 
+int RFCachedVerticalViewer(NSData *data) {
+  if (!data.length) return -1;
+  NSArray *variants = RFArray(RFDict([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL])[@"variants"]);
+  if (!variants) return -1;
+  for (id item in variants)
+    if ([RFString(RFDict(item)[@"experimentName"]) isEqualToString:kRFVerticalViewerExperiment]) return 1;
+  return 0;
+}
+
 static BOOL RFFilterResponse(NSMutableDictionary *json, NSDictionary *payload, NSString *op, const RFContext *ctx) {
   if ([op isEqualToString:@"GetAllExperimentVariants"])
     return RFAdjustExperiments(RFMutableDict(payload), @"experimentVariants", ctx->prefs);

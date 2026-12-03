@@ -9,6 +9,7 @@ extern "C" {
 #endif
 void RFReloadPreferences(void); // call after changing a setting
 BOOL RFCleanCachedExperiments(void); // YES if it removed experiments the running app may still use
+BOOL RFAccountsHaveClassicViewer(void); // Reddit already gives these accounts the classic media viewer
 UIImage *iconWithName(NSString *iconName);
 void RFWarmIcons(void);
 Class CoreClass(NSString *name);

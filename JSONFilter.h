@@ -79,6 +79,10 @@ NSData *RFFilteredResponseData(NSData *data, NSString *operationName, RFPrefs pr
 // nothing changed.
 NSData *RFCachedExperimentsForPrefs(NSData *data, RFPrefs prefs);
 
+// Whether a cached experiments file puts the account in Reddit's vertical media viewer (the experiment
+// Classic comment viewer removes): 1 if it does, 0 if it doesn't, -1 if the file can't be read.
+int RFCachedVerticalViewer(NSData *data);
+
 // Feed cards only carry the first 300 characters of a post's text. Returns a request for the full
 // posts on a feed page (the one the app itself makes after showing the page), or nil when there are
 // no keywords or no posts to check.

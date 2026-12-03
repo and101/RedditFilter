@@ -178,6 +178,12 @@ int main(void) {
         [NSJSONSerialization JSONObjectWithData:RFCachedExperimentsForPrefs(viewerCacheData, classic) options:0 error:NULL];
     Check([cleanedViewerCache[@"variants"] isEqual:@[otherVariant]], @"Clean the vertical viewer from the cache");
     Check(RFCachedExperimentsForPrefs(viewerCacheData, ads) == nil, @"Leave the cached viewer with the switch off");
+    Check(RFCachedVerticalViewer(viewerCacheData) == 1, @"See the vertical viewer in the cache");
+    NSDictionary *classicCache = @{@"variants": @[scrims, otherVariant, m2m3]};
+    Check(RFCachedVerticalViewer([NSJSONSerialization dataWithJSONObject:classicCache options:0 error:NULL]) == 0,
+          @"See an account that already has the classic viewer");
+    Check(RFCachedVerticalViewer([@"not json" dataUsingEncoding:NSUTF8StringEncoding]) == -1 && RFCachedVerticalViewer(nil) == -1,
+          @"Can't tell from an unreadable cache");
 
     NSArray *cards = @[
       Card(@{@"__typename": @"IndicatorsCell", @"indicators": @[@"NSFW"]}),

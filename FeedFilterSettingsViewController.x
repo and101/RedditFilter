@@ -626,6 +626,10 @@ static NSString *RFFooterText(id settings, NSInteger section) {
     case RFSectionCollapse: return nil;
     case RFSectionSwipeHaptics: return @"For swipes on both posts and comments.";
     case RFSectionMediaSwipe:
+      if (![NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterClassicCommentViewer] && RFAccountsHaveClassicViewer())
+        return @"In full screen, swipe up for the comments and sideways for the next post, instead of Reddit's "
+               @"vertical feed of posts. Your account already has this viewer, so this keeps it if Reddit "
+               @"switches you over.";
       return @"In full screen, swipe up for the comments and sideways for the next post, instead of Reddit's "
              @"vertical feed of posts. Takes a restart of Reddit.";
     case RFSectionPostSwipe:
@@ -1342,6 +1346,8 @@ static void RFKeepTableInSheet(UITableView *table) {
     RFShowRestartAlert(self, filterOn ? @"Fully close and reopen Reddit to switch to the classic comment viewer."
                                       : @"Reddit's own viewer comes back once Reddit has fetched its settings again, "
                                         @"usually after closing and reopening it.");
+    [self.tableView reloadData]; // the note below depends on the switch
+    return;
   }
 
   // Show or hide the checks below the Diagnostics switch.
