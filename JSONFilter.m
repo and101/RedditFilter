@@ -749,16 +749,14 @@ static NSSet<NSString *> *RFAdLeakExperiments(void) {
   return set;
 }
 
-// The full-screen media viewer as a vertical feed, where swiping up shows the next post. Without these
-// the viewer is the earlier one: swipe up for the comments, sideways for the next post. Matched by
-// prefix, as Reddit numbers each stage (ios_fbp_reimagine_m2, ios_fbp_reimagine_m3a, ...).
-static BOOL RFIsVerticalViewerExperiment(NSString *name) {
-  return [name hasPrefix:@"ios_fbp_reimagine"] || [name hasPrefix:@"ios_fbp_m2_m3"];
-}
+// The full-screen media viewer as a vertical feed, where swiping up shows the next post. Without it the
+// viewer is the earlier one: swipe up for the comments, sideways for the next post. Only this experiment:
+// the other ios_fbp_reimagine_* ones (scrims, post info, galleries) are separate features.
+static NSString *const kRFVerticalViewerExperiment = @"ios_fbp_reimagine_m1";
 
 static BOOL RFDropsExperiment(NSString *name, RFPrefs prefs) {
   if (prefs.promoted && [RFAdLeakExperiments() containsObject:name]) return YES;
-  return prefs.classicCommentViewer && RFIsVerticalViewerExperiment(name);
+  return prefs.classicCommentViewer && [name isEqualToString:kRFVerticalViewerExperiment];
 }
 
 // Following sort: Reddit's own Best/New menu on the Following tab, which it only shows to accounts in
