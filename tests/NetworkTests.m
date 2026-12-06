@@ -557,6 +557,23 @@ int main(void) {
     NSLog(@"media top-up, slow: %.2fs, %lu call(s)", timing.seconds, (unsigned long)timing.calls);
     Check(timing.seconds > 4.5 && timing.seconds < 6, @"Stop waiting for a slow next media page after 5s");
     Check([mediaIds(json) isEqual:(@[ @"t3_m1", @"t3_m2" ])] && timing.calls == 1, @"Show just the first media page, once");
+
+    // A slow RedGIFs lookup on the first page uses up some of the same 5s (a new video, so not one looked up already).
+    NSString *finch = @"https://www.redgifs.com/watch/finch";
+    NSDictionary *finchPost = @{@"node" : @{@"__typename" : @"SubredditPost", @"id" : @"t3_m5", @"subreddit" : @{@"id" : @"t5_a"},
+                                            @"url" : finch, @"media" : @{@"video" : @{@"url" : finch},
+                                                                         @"streaming" : @{@"hlsUrl" : @"https://v.redd.it/z/HLSPlaylist.m3u8", @"isGif" : @YES}}}};
+    gRoute = ^NSArray *(NSString *operation, NSDictionary *body, NSURL *url) {
+      if ([url.path hasSuffix:@"/auth/temporary"]) return @[ @200, @0.05, @{@"token" : @"t"} ];
+      if ([url.path hasPrefix:@"/v2/gifs/"])
+        return @[ @200, @3.5, @{@"gif" : @{@"hasAudio" : @YES, @"urls" : @{@"hd" : mediaSound}}} ];
+      if (body[@"variables"][@"after"]) return @[ @200, @8, mediaPage(@[ mediaPost(@"t3_m3", @"t5_a") ], nil) ];
+      return @[ @200, @0.05, mediaPage(@[ finchPost, mediaPost(@"t3_x1", @"t5_b") ], @"m1") ];
+    };
+    json = LoadOperation(session, @"RecommendedMedia", mediaVariables, 4.5, &timing);
+    NSLog(@"media top-up, slow RedGIFs then slow page: %.2fs, %lu call(s)", timing.seconds, (unsigned long)timing.calls);
+    Check(timing.seconds > 4.5 && timing.seconds < 6, @"Give the next media page only what's left of the 5s");
+    Check([mediaIds(json) isEqual:(@[ @"t3_m5" ])] && timing.calls == 1, @"Show the first media page, once");
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterMediaSameSubreddit];
     RFReloadPreferences();
 

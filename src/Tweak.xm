@@ -295,11 +295,13 @@ static const int kRFMediaPageMaxExtra = 3;
 // RedGIFs videos on them are swapped too.
 static NSString *const kRFMediaTopUp = @"RedditFilterMediaTopUp";
 
-// note keeps the page as far as it's got, for when the deadline passes before the extra pages are back.
+// note keeps the page as far as it's got, for when the deadline passes before the extra pages are back,
+// and says whether the app is still waiting for it. timeLeft is what's left of the first page's 5s.
 static void RFMediaPageStep(NSURLSession *session, NSURLRequest *request, NSSet<NSString *> *communities,
                             NSData *earlier, NSURLResponse *firstResponse, int extra, NSData *data,
                             NSURLResponse *response, NSError *error,
-                            void (^appHandler)(NSData *, NSURLResponse *, NSError *), void (^note)(NSData *)) {
+                            void (^appHandler)(NSData *, NSURLResponse *, NSError *), BOOL (^note)(NSData *),
+                            double timeLeft) {
   if (!RFIsOK(response, error)) {
     if (earlier) return appHandler(earlier, firstResponse, nil); // what it had before the extra page failed
     return appHandler(data, response, error);
@@ -308,7 +310,9 @@ static void RFMediaPageStep(NSURLSession *session, NSURLRequest *request, NSSet<
   NSString *next = nil;
   NSData *page = RFMediaPageInCommunities(data, communities, earlier, &posts, &next);
   if (!page) return appHandler(earlier ?: data, firstResponse ?: response, nil);
-  NSURLRequest *more = posts < kRFMediaPageMinPosts && extra < kRFMediaPageMaxExtra ? RFMediaFeedRequestAfter(request, next) : nil;
+  NSURLRequest *more = posts < kRFMediaPageMinPosts && extra < kRFMediaPageMaxExtra && (note || timeLeft > 0)
+                           ? RFMediaFeedRequestAfter(request, next)
+                           : nil;
   if (!more) return appHandler(page, firstResponse ?: response, nil);
   NSURLResponse *first = firstResponse ?: response;
   if (!note) {
@@ -326,13 +330,14 @@ static void RFMediaPageStep(NSURLSession *session, NSURLRequest *request, NSSet<
       }
       original(d, r, e);
     };
-    note = ^(NSData *p) {
+    note = ^BOOL(NSData *p) {
       @synchronized(lock) {
         latest = p;
+        return !delivered;
       }
     };
     void (^once)(NSData *, NSURLResponse *, NSError *) = appHandler;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeLeft * NSEC_PER_SEC)),
                    dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
                      NSData *p;
                      @synchronized(lock) {
@@ -344,15 +349,15 @@ static void RFMediaPageStep(NSURLSession *session, NSURLRequest *request, NSSet<
                      if (queue) [queue addOperationWithBlock:hand];
                      else hand();
                    });
-  } else {
-    note(page);
+  } else if (!note(page)) {
+    return; // already shown without the extra pages, so the app asks for the next ones itself
   }
   NSMutableURLRequest *topUp = [RFOwnRequest(more) mutableCopy];
   [NSURLProtocol setProperty:@YES forKey:kRFMediaTopUp inRequest:topUp];
   [[session dataTaskWithRequest:topUp
               completionHandler:^(NSData *moreData, NSURLResponse *moreResponse, NSError *moreError) {
                 RFMediaPageStep(session, more, communities, page, first, extra + 1, moreData, moreResponse, moreError,
-                                appHandler, note);
+                                appHandler, note, 0);
               }] resume];
 }
 
@@ -1208,12 +1213,19 @@ static BOOL RFIsAPIHost(NSString *host) {
               ([operation isEqualToString:@"RecommendedMedia"] || [operation isEqualToString:@"OptimizedRecommendedMedia"])
           ? RFMediaFeedCommunities(RFArchiveRequestVariables(request))
           : nil;
+  // When the page arrived, so the extra pages only get what's left of its 5s after the steps below.
+  NSMutableArray<NSDate *> *mediaArrived = mediaCommunities ? [NSMutableArray array] : nil;
   if (mediaCommunities) {
     void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
     NSURLSession *session = self;
     NSURLRequest *mediaRequest = request;
     completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
-      RFMediaPageStep(session, mediaRequest, mediaCommunities, nil, nil, 0, data, response, error, appHandler, nil);
+      NSDate *arrived;
+      @synchronized(mediaArrived) {
+        arrived = mediaArrived.firstObject;
+      }
+      double timeLeft = kRFExtraStepsDeadline + (arrived ? arrived.timeIntervalSinceNow : 0);
+      RFMediaPageStep(session, mediaRequest, mediaCommunities, nil, nil, 0, data, response, error, appHandler, nil, timeLeft);
     };
   }
 
@@ -1344,6 +1356,15 @@ static BOOL RFIsAPIHost(NSString *host) {
           topUpAndFinish(updated);
         });
       };
+  if (mediaArrived) {
+    void (^filter)(NSData *, NSURLResponse *, NSError *) = filteringHandler;
+    filteringHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
+      @synchronized(mediaArrived) {
+        [mediaArrived addObject:[NSDate date]];
+      }
+      filter(data, response, error);
+    };
+  }
   return %orig(request, filteringHandler);
 }
 %end
@@ -1407,9 +1428,10 @@ BOOL RFAccountsHaveClassicViewer(void) {
 static void RFApplyGamesTabSwitch(BOOL hide) {
   NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
   if (!hide && ![defaults boolForKey:kRFGamesTabHiddenKey]) return;
-  // Not by the app's bundle ID: a re-signed app saves under its new ID, but code in the app is told the
-  // original one (RedditSideloadFix).
-  NSDictionary *all = defaults.dictionaryRepresentation;
+  // CFBundle's ID, not NSBundle's: a re-signed app saves under its new ID, but NSBundle tells code in the
+  // app the original one (RedditSideloadFix).
+  NSString *domain = (__bridge NSString *)CFBundleGetIdentifier(CFBundleGetMainBundle());
+  NSDictionary *all = domain ? [defaults persistentDomainForName:domain] : nil;
   for (NSString *key in all) {
     if (![key isKindOfClass:NSString.class] || ![key hasPrefix:@"AccountSettings-"] ||
         ![all[key] isKindOfClass:NSDictionary.class])
