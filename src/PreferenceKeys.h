@@ -20,6 +20,7 @@
 #define kRedditFilterVideosForYou @"kRedditFilterVideosForYou"
 #define kRedditFilterExtraCards @"kRedditFilterExtraCards" // hide suggestion, promo and survey cards in feeds
 #define kRedditFilterRefreshPill @"kRedditFilterRefreshPill" // hide the floating "new posts" button on Home
+#define kRedditFilterGamesTab @"kRedditFilterGamesTab" // hide the Games tab in the tab bar
 #define kRedditFilterStartOnFollowing @"kRedditFilterStartOnFollowing" // Home opens on Following where it has tabs
 #define kRedditFilterFollowingSort @"kRedditFilterFollowingSort" // show Reddit's own sort menu on the Following tab
 #define kRedditFilterKeywords @"kRedditFilterKeywords" // array of strings

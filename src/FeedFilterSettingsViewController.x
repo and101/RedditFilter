@@ -35,6 +35,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer, RFMediaSameSubreddit,
+  RFGamesTab,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -109,6 +110,7 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/swipeUp,rpl3/comment,icon_comment", NO},
     {kRedditFilterMediaSameSubreddit, @"Stay in the subreddit", @"No posts from similar subreddits",
      @"rpl3/community,icon_community", NO},
+    {kRedditFilterGamesTab, @"Games tab", @"Show the Games tab in the tab bar", @"rpl3/gameController,icon_controller", YES},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;
@@ -532,7 +534,7 @@ static NSArray<NSNumber *> *RFSections(id settings) {
 // Toggle tags are indexes into the single table, independent of section positions.
 static NSArray<NSNumber *> *RFTags(RFSection section) {
   switch (section) {
-    case RFSectionFilters: return @[@(RFPromoted), @(RFRecommended), @(RFNSFW), @(RFVideos), @(RFExtraCards), @(RFRefreshPill)];
+    case RFSectionFilters: return @[@(RFPromoted), @(RFRecommended), @(RFNSFW), @(RFVideos), @(RFExtraCards), @(RFRefreshPill), @(RFGamesTab)];
     case RFSectionAppearance: return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo)]; // then Article links
     case RFSectionSwipe: return @[@(RFSwipe), @(RFLeft), @(RFRight), @(RFTap)];
     case RFSectionCollapse: return @[@(RFAutoMod)];
@@ -624,7 +626,7 @@ static NSArray<NSDictionary *> *RFSectionChecks(id settings, RFSection section) 
 static NSString *RFFooterText(id settings, NSInteger section) {
   switch (RFSectionAt(settings, section)) {
     case RFSectionStats: return nil;
-    case RFSectionFilters: return @"Turn off what you want to hide.";
+    case RFSectionFilters: return @"Turn off what you want to hide. Restart Reddit after changing \"Games tab\".";
     case RFSectionCollapse: return nil;
     case RFSectionSwipeHaptics: return @"For swipes on both posts and comments.";
     case RFSectionMediaSwipe:
