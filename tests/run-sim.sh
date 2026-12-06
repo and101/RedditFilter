@@ -18,8 +18,8 @@ flags="-target arm64-apple-ios16.0-simulator -fobjc-arc -Isrc -Isrc/include -DRE
 xcrun --sdk iphonesimulator clang++ $flags -Wno-module-import-in-extern-c -c "$test_dir/Tweak.mm" -o "$test_dir/Tweak.o"
 "$THEOS/bin/logos.pl" -c generator=internal src/TrackerBlock.x >"$test_dir/TrackerBlock.m"
 xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework Network -lc++ \
-  -DRF_VERSION='"1.3.4"' src/FeedCache.m src/SavedPosts.m src/JSONFilter.m src/RFStats.m src/Redgifs.m src/UpdateChecker.m src/RFVersion.m tests/NetworkTests.m \
-  "$test_dir/TrackerBlock.m" -x objective-c DebugMenu.x -x none "$test_dir/Tweak.o" \
+  -DRF_VERSION='"1.3.4"' src/FeedCache.m src/SavedPosts.m src/ProfileFavourites.m src/JSONFilter.m src/RFStats.m src/Redgifs.m src/UpdateChecker.m src/RFVersion.m tests/NetworkTests.m \
+  "$test_dir/TrackerBlock.m" -x objective-c src/DebugMenu.x -x none "$test_dir/Tweak.o" \
   -o "$test_dir/NetworkTests"
 xcrun simctl spawn "$device" "$test_dir/NetworkTests"
 
@@ -31,5 +31,5 @@ xcrun simctl spawn "$device" "$test_dir/ColoredCommentsTests"
 "$THEOS/bin/logos.pl" -c generator=internal src/ArticleSafari.x >"$test_dir/ArticleSafari.mm"
 xcrun --sdk iphonesimulator clang++ $flags -framework UIKit -framework SafariServices -framework WebKit -framework CoreGraphics \
   -DARTICLE_SAFARI_SOURCE="\"$test_dir/ArticleSafari.mm\"" \
-  tests/ArticleSafariTests.mm -x objective-c DebugMenu.x -x none -o "$test_dir/ArticleSafariTests"
+  tests/ArticleSafariTests.mm -x objective-c src/DebugMenu.x -x none -o "$test_dir/ArticleSafariTests"
 xcrun simctl spawn "$device" "$test_dir/ArticleSafariTests"
