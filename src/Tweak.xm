@@ -29,6 +29,10 @@
 static RFPrefs globalPrefs;
 static os_unfair_lock globalPrefsLock = OS_UNFAIR_LOCK_INIT;
 
+// Set while the Games tab is (or was) hidden here, so showing it again forgets the app's saved answer,
+// which may be the filtered one.
+static NSString *const kRFGamesTabHiddenKey = @"RFGamesTabHidden";
+
 extern "C" void RFReloadPreferences(void) {
   NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
   RFPrefs prefs;
@@ -55,6 +59,8 @@ extern "C" void RFReloadPreferences(void) {
   prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
   prefs.mediaSameSubreddit = [defaults boolForKey:kRedditFilterMediaSameSubreddit];
   prefs.gamesTab = [defaults boolForKey:kRedditFilterGamesTab];
+  // Hidden during a session, Reddit can save the filtered answer before the next launch.
+  if (prefs.gamesTab && ![defaults boolForKey:kRFGamesTabHiddenKey]) [defaults setBool:YES forKey:kRFGamesTabHiddenKey];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
   // Keep feed position: the kept posts were filtered with the old settings, so a change forgets them
   // (otherwise posts the new settings hide could come back). Not at launch, only when they change.
@@ -285,10 +291,15 @@ static const double kRFExtraStepsDeadline = 5.0;
 static const NSUInteger kRFMediaPageMinPosts = 5;
 static const int kRFMediaPageMaxExtra = 3;
 
+// Marks the extra pages asked for here: RedditFilter's own, but still a page the viewer plays, so
+// RedGIFs videos on them are swapped too.
+static NSString *const kRFMediaTopUp = @"RedditFilterMediaTopUp";
+
+// note keeps the page as far as it's got, for when the deadline passes before the extra pages are back.
 static void RFMediaPageStep(NSURLSession *session, NSURLRequest *request, NSSet<NSString *> *communities,
                             NSData *earlier, NSURLResponse *firstResponse, int extra, NSData *data,
                             NSURLResponse *response, NSError *error,
-                            void (^appHandler)(NSData *, NSURLResponse *, NSError *)) {
+                            void (^appHandler)(NSData *, NSURLResponse *, NSError *), void (^note)(NSData *)) {
   if (!RFIsOK(response, error)) {
     if (earlier) return appHandler(earlier, firstResponse, nil); // what it had before the extra page failed
     return appHandler(data, response, error);
@@ -300,10 +311,48 @@ static void RFMediaPageStep(NSURLSession *session, NSURLRequest *request, NSSet<
   NSURLRequest *more = posts < kRFMediaPageMinPosts && extra < kRFMediaPageMaxExtra ? RFMediaFeedRequestAfter(request, next) : nil;
   if (!more) return appHandler(page, firstResponse ?: response, nil);
   NSURLResponse *first = firstResponse ?: response;
-  [[session dataTaskWithRequest:RFOwnRequest(more)
+  if (!note) {
+    // The first extra page: from here the app gets the page once, when the last one is back or the
+    // deadline passes, whichever is first.
+    NSObject *lock = [NSObject new];
+    __block NSData *latest = page;
+    __block BOOL delivered = NO;
+    void (^original)(NSData *, NSURLResponse *, NSError *) = appHandler;
+    NSOperationQueue *queue = session.delegateQueue;
+    appHandler = ^(NSData *d, NSURLResponse *r, NSError *e) {
+      @synchronized(lock) {
+        if (delivered) return;
+        delivered = YES;
+      }
+      original(d, r, e);
+    };
+    note = ^(NSData *p) {
+      @synchronized(lock) {
+        latest = p;
+      }
+    };
+    void (^once)(NSData *, NSURLResponse *, NSError *) = appHandler;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFExtraStepsDeadline * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                     NSData *p;
+                     @synchronized(lock) {
+                       p = latest;
+                     }
+                     void (^hand)(void) = ^{
+                       once(p, first, nil);
+                     };
+                     if (queue) [queue addOperationWithBlock:hand];
+                     else hand();
+                   });
+  } else {
+    note(page);
+  }
+  NSMutableURLRequest *topUp = [RFOwnRequest(more) mutableCopy];
+  [NSURLProtocol setProperty:@YES forKey:kRFMediaTopUp inRequest:topUp];
+  [[session dataTaskWithRequest:topUp
               completionHandler:^(NSData *moreData, NSURLResponse *moreResponse, NSError *moreError) {
                 RFMediaPageStep(session, more, communities, page, first, extra + 1, moreData, moreResponse, moreError,
-                                appHandler);
+                                appHandler, note);
               }] resume];
 }
 
@@ -1164,7 +1213,7 @@ static BOOL RFIsAPIHost(NSString *host) {
     NSURLSession *session = self;
     NSURLRequest *mediaRequest = request;
     completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
-      RFMediaPageStep(session, mediaRequest, mediaCommunities, nil, nil, 0, data, response, error, appHandler);
+      RFMediaPageStep(session, mediaRequest, mediaCommunities, nil, nil, 0, data, response, error, appHandler, nil);
     };
   }
 
@@ -1238,7 +1287,8 @@ static BOOL RFIsAPIHost(NSString *host) {
         // anything). The two are fetched side by side, so slow RedGIFs lookups can't use up the
         // keyword check's time, then applied to the page together.
         NSURLRequest *details = RFPostDetailsRequest(request, data, prefs);
-        NSArray *redgifs = prefs.redgifsDirect && ![NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request]
+        NSArray *redgifs = prefs.redgifsDirect && (![NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request] ||
+                                                   [NSURLProtocol propertyForKey:kRFMediaTopUp inRequest:request])
                                ? RFRedgifsIds(data)
                                : nil;
         BOOL hd = prefs.redgifsHD && (!prefs.redgifsHDWiFiOnly || RFRedgifsOnWiFi());
@@ -1354,18 +1404,20 @@ BOOL RFAccountsHaveClassicViewer(void) {
 // day, and builds the tab bar from it before asking again. Hiding sets a saved "eligible" to no, so the tab
 // goes at this launch. Showing it again (once it was hidden here) forgets the saved answers, so the app
 // asks the server.
-static NSString *const kRFGamesTabHiddenKey = @"RFGamesTabHidden";
-
 static void RFApplyGamesTabSwitch(BOOL hide) {
   NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
   if (!hide && ![defaults boolForKey:kRFGamesTabHiddenKey]) return;
-  NSString *domain = NSBundle.mainBundle.bundleIdentifier;
-  NSDictionary *all = domain ? [defaults persistentDomainForName:domain] : nil;
+  // Not by the app's bundle ID: a re-signed app saves under its new ID, but code in the app is told the
+  // original one (RedditSideloadFix).
+  NSDictionary *all = defaults.dictionaryRepresentation;
   for (NSString *key in all) {
-    if (![key hasPrefix:@"AccountSettings-"] || ![all[key] isKindOfClass:NSDictionary.class]) continue;
+    if (![key isKindOfClass:NSString.class] || ![key hasPrefix:@"AccountSettings-"] ||
+        ![all[key] isKindOfClass:NSDictionary.class])
+      continue;
     NSMutableDictionary *settings = [all[key] mutableCopy];
     if (hide) {
-      if (![settings[@"gamesTabGQLEligibilityCachedValueKey2"] boolValue]) continue;
+      id cached = settings[@"gamesTabGQLEligibilityCachedValueKey2"];
+      if (![cached isKindOfClass:NSNumber.class] || ![cached boolValue]) continue;
       settings[@"gamesTabGQLEligibilityCachedValueKey2"] = @NO;
     } else {
       if (!settings[@"gamesTabGQLEligibilityFetchedAtKey2"] && !settings[@"gamesTabGQLEligibilityCachedValueKey2"]) continue;

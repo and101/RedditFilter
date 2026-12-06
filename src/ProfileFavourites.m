@@ -41,15 +41,14 @@ void RFProfileFavouritesNoteDrawer(NSData *response) {
     NSString *name = RFText(node[@"name"]), *profile = RFText(RFDictionary(node[@"profile"])[@"id"]);
     if (name && [profile hasPrefix:@"t5_"]) found[profile] = name;
   }
-  NSDictionary *names;
   @synchronized(gLock) {
     BOOL changed = NO;
     for (NSString *profile in found) changed |= ![gNames[profile] isEqualToString:found[profile]];
     if (!changed) return;
     [gNames addEntriesFromDictionary:found];
-    names = [gNames copy];
+    // Saved inside the lock, so an older list can't be saved over a newer one.
+    [NSUserDefaults.standardUserDefaults setObject:[gNames copy] forKey:kRFProfileNamesKey];
   }
-  [NSUserDefaults.standardUserDefaults setObject:names forKey:kRFProfileNamesKey];
 }
 
 NSURLRequest *RFProfileFavouriteRequest(NSURLRequest *request, NSData *response) {
@@ -85,8 +84,9 @@ NSURLRequest *RFProfileFavouriteRequest(NSURLRequest *request, NSData *response)
 BOOL RFProfileFavouriteSucceeded(NSData *response) {
   NSDictionary *json = RFParsed(response);
   if (!json) return NO;
+  if (!json.count) return YES;
   id errors = RFDictionary(json[@"json"])[@"errors"];
-  return !errors || ([errors isKindOfClass:NSArray.class] && ![errors count]);
+  return [errors isKindOfClass:NSArray.class] && ![errors count];
 }
 
 NSData *RFProfileFavouriteAnswer(NSData *response) {

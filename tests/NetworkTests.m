@@ -223,12 +223,13 @@ static char kRFDelegateQueueKey;
 
 // Loads a Home page the way the app does and returns what the app got. Waits `settle` seconds after
 // the page arrives to catch a second delivery.
-static NSDictionary *LoadHome(NSURLSession *session, NSTimeInterval settle, RFTiming *timing) {
+static NSDictionary *LoadOperation(NSURLSession *session, NSString *operation, NSDictionary *variables,
+                                   NSTimeInterval settle, RFTiming *timing) {
   NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"https://%@/", gHost]]];
   request.HTTPMethod = @"POST";
-  [request setValue:@"HomeFeedSdui" forHTTPHeaderField:@"X-APOLLO-OPERATION-NAME"];
+  [request setValue:operation forHTTPHeaderField:@"X-APOLLO-OPERATION-NAME"];
   [request setValue:@"loid-test" forHTTPHeaderField:@"x-reddit-loid"]; // the account, for Keep feed position
-  request.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"operationName" : @"HomeFeedSdui", @"variables" : @{}}
+  request.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"operationName" : operation, @"variables" : variables}
                                                      options:0
                                                        error:NULL];
   dispatch_semaphore_t arrived = dispatch_semaphore_create(0);
@@ -258,6 +259,10 @@ static NSDictionary *LoadHome(NSURLSession *session, NSTimeInterval settle, RFTi
     timing->calls = calls;
   }
   return [NSJSONSerialization JSONObjectWithData:page options:0 error:NULL];
+}
+
+static NSDictionary *LoadHome(NSURLSession *session, NSTimeInterval settle, RFTiming *timing) {
+  return LoadOperation(session, @"HomeFeedSdui", @{}, settle, timing);
 }
 
 // Looks up videos without going through the page hook, so the quality choice can be checked directly.
@@ -507,6 +512,53 @@ int main(void) {
     NSLog(@"top-up, slow: %.2fs, %lu call(s)", timing.seconds, (unsigned long)timing.calls);
     Check(timing.seconds > 4.5 && timing.seconds < 6, @"Stop waiting for a slow next page after 5s");
     Check(Edges(json).count == 2 && timing.calls == 1, @"Show just the first page, once");
+
+    // Stay in the subreddit: the full-screen viewer's short page is topped up from the next ones, within
+    // the same 5s, with RedGIFs videos on the extra pages swapped too.
+    SetPrefs(@[], YES);
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:kRedditFilterMediaSameSubreddit];
+    RFReloadPreferences();
+    NSString *mediaSound = @"https://media.redgifs.com/Wren.mp4";
+    NSDictionary *(^mediaPost)(NSString *, NSString *) = ^NSDictionary *(NSString *identifier, NSString *community) {
+      return @{@"node" : @{@"__typename" : @"SubredditPost", @"id" : identifier, @"subreddit" : @{@"id" : community}}};
+    };
+    NSDictionary *(^mediaPage)(NSArray *, NSString *) = ^NSDictionary *(NSArray *edges, NSString *cursor) {
+      return @{@"data" : @{@"recommendedMediaFeed" : @{@"elements" : @{
+        @"edges" : edges, @"pageInfo" : @{@"hasNextPage" : @(cursor != nil), @"endCursor" : cursor ?: NSNull.null}}}}};
+    };
+    NSString *wren = @"https://www.redgifs.com/watch/wren";
+    NSDictionary *redgifsPost = @{@"node" : @{@"__typename" : @"SubredditPost", @"id" : @"t3_m4", @"subreddit" : @{@"id" : @"t5_a"},
+                                              @"url" : wren, @"media" : @{@"video" : @{@"url" : wren},
+                                                                          @"streaming" : @{@"hlsUrl" : @"https://v.redd.it/y/HLSPlaylist.m3u8", @"isGif" : @YES}}}};
+    __block NSUInteger mediaAsked = 0;
+    gRoute = ^NSArray *(NSString *operation, NSDictionary *body, NSURL *url) {
+      if ([url.path hasSuffix:@"/auth/temporary"]) return @[ @200, @0.05, @{@"token" : @"t"} ];
+      if ([url.path hasPrefix:@"/v2/gifs/"])
+        return @[ @200, @0.05, @{@"gif" : @{@"hasAudio" : @YES, @"urls" : @{@"hd" : mediaSound}}} ];
+      mediaAsked++;
+      if (body[@"variables"][@"after"])
+        return @[ @200, @(topUpDelay), mediaPage(@[ mediaPost(@"t3_m3", @"t5_a"), mediaPost(@"t3_x2", @"t5_b"), redgifsPost ], nil) ];
+      return @[ @200, @0.05, mediaPage(@[ mediaPost(@"t3_m1", @"t5_a"), mediaPost(@"t3_x1", @"t5_b"), mediaPost(@"t3_m2", @"t5_a") ], @"m1") ];
+    };
+    NSDictionary *mediaVariables = @{@"mediaFeedContext" : @{@"feedEndpoint" : @"COMMUNITY", @"seedSubredditIds" : @[ @"t5_a" ]}};
+    NSArray *(^mediaIds)(NSDictionary *) = ^NSArray *(NSDictionary *page) {
+      return [page[@"data"][@"recommendedMediaFeed"][@"elements"][@"edges"] valueForKeyPath:@"node.id"];
+    };
+    topUpDelay = 0.1;
+    json = LoadOperation(session, @"RecommendedMedia", mediaVariables, 0.5, &timing);
+    NSLog(@"media top-up, quick: %.2fs, %lu call(s)", timing.seconds, (unsigned long)timing.calls);
+    Check([mediaIds(json) isEqual:(@[ @"t3_m1", @"t3_m2", @"t3_m3", @"t3_m4" ])] && timing.calls == 1 && mediaAsked == 2,
+          @"Hand over the subreddit's posts from both media pages together, once");
+    Check([json[@"data"][@"recommendedMediaFeed"][@"elements"][@"edges"][3][@"node"][@"media"][@"streaming"][@"hlsUrl"] isEqual:mediaSound],
+          @"Swap in RedGIFs videos on the extra media page too");
+
+    topUpDelay = 8;
+    json = LoadOperation(session, @"RecommendedMedia", mediaVariables, 4.5, &timing);
+    NSLog(@"media top-up, slow: %.2fs, %lu call(s)", timing.seconds, (unsigned long)timing.calls);
+    Check(timing.seconds > 4.5 && timing.seconds < 6, @"Stop waiting for a slow next media page after 5s");
+    Check([mediaIds(json) isEqual:(@[ @"t3_m1", @"t3_m2" ])] && timing.calls == 1, @"Show just the first media page, once");
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterMediaSameSubreddit];
+    RFReloadPreferences();
 
     // Keep feed position: the first Home page after a relaunch starts at the post you were on, once.
     NSString *feedDirectory = [NSTemporaryDirectory() stringByAppendingPathComponent:

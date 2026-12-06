@@ -66,6 +66,8 @@ int main(void) {
     Check(!RFProfileFavouriteSucceeded(JSON(@{@"json": @{@"errors": @[ @[ @"SUBREDDIT_NOEXIST", @"that community doesn't exist", @"sr_name" ] ]}})),
           @"See errors as not done");
     Check(!RFProfileFavouriteSucceeded(nil), @"See no answer as not done");
+    Check(!RFProfileFavouriteSucceeded(JSON(@{@"error": @403, @"message": @"Forbidden"})), @"See another answer as not done");
+    Check(!RFProfileFavouriteSucceeded(JSON(@{@"json": @{}})), @"See an answer without the error list as not done");
 
     NSDictionary *answer = Parsed(RFProfileFavouriteAnswer(refused));
     Check([answer[@"data"][@"updateSubredditFavoriteState"][@"ok"] isEqual:@YES], @"Tell the app it worked");
