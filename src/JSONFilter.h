@@ -27,6 +27,7 @@ typedef struct {
   BOOL followingSort; // turn on Reddit's own sort menu on the Following tab (an experiment)
   BOOL classicCommentViewer; // the full-screen media viewer from before the vertical post feed
   BOOL mediaSameSubreddit; // the full-screen viewer opened from a subreddit only moves through its posts (not a filter)
+  BOOL gamesTab; // hide the Games tab: the account is told it isn't eligible for it
 } RFPrefs;
 
 #ifdef __cplusplus

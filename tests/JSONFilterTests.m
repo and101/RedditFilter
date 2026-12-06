@@ -154,6 +154,21 @@ int main(void) {
     Check(RFFeedRequestInSort([NSURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]], @"TOP", @"WEEK") == nil,
           @"Leave a request without a body alone");
 
+    // Games tab: the account is told it isn't eligible, so the app leaves the tab out.
+    RFPrefs games = {.gamesTab = YES};
+    NSDictionary *eligible = @{@"data": @{@"identity": @{@"__typename": @"Identity", @"isGamesTabEligible": @YES}}};
+    Check(RFPrefsAnyEnabled(games), @"Games tab counts as a filter");
+    Check([Filter(eligible, @"GamesTabEligibility", games)[@"data"][@"identity"][@"isGamesTabEligible"] isEqual:@NO],
+          @"Say the account can't have the Games tab");
+    Check(RFFilteredResponseData([NSJSONSerialization dataWithJSONObject:eligible options:0 error:NULL], @"GamesTabEligibility", ads) == nil,
+          @"Leave the Games tab with the switch off");
+    NSDictionary *notEligible = @{@"data": @{@"identity": @{@"isGamesTabEligible": @NO}}};
+    Check(RFFilteredResponseData([NSJSONSerialization dataWithJSONObject:notEligible options:0 error:NULL], @"GamesTabEligibility", games) == nil,
+          @"Leave an account without the Games tab alone");
+    Check(RFFilteredResponseData([NSJSONSerialization dataWithJSONObject:@{@"data": @{@"identity": [NSNull null]}} options:0 error:NULL],
+                                 @"GamesTabEligibility", games) == nil,
+          @"Leave a logged-out answer alone");
+
     // Classic comment viewer: only the vertical media feed's experiment goes, not the related ones.
     RFPrefs classic = {.classicCommentViewer = YES};
     NSDictionary *viewer = @{@"experimentName": @"ios_fbp_reimagine_m1", @"name": @"enabled"};

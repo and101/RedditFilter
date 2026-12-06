@@ -35,7 +35,7 @@ static id RFValueAtPath(id root, NSString *path) {
 
 BOOL RFPrefsAnyEnabled(RFPrefs p) {
   return p.promoted || p.recommended || p.nsfw || p.awards || p.scores || p.automod || p.videosForYou || p.extraCards || p.keywords ||
-         p.redgifsDirect || p.followingSort || p.classicCommentViewer;
+         p.redgifsDirect || p.followingSort || p.classicCommentViewer || p.gamesTab;
 }
 
 #pragma mark - Counting what's hidden
@@ -934,9 +934,19 @@ NSURLRequest *RFMediaFeedRequestAfter(NSURLRequest *request, NSString *cursor) {
   return next;
 }
 
+// Games tab: Reddit adds it to the tab bar for accounts the server calls eligible
+// ({"identity": {"isGamesTabEligible": true}}), so the switch answers that it isn't.
+static BOOL RFHideGamesTab(NSDictionary *payload) {
+  NSMutableDictionary *identity = RFMutableDict(payload[@"identity"]);
+  if (!RFTrue(identity[@"isGamesTabEligible"])) return NO;
+  identity[@"isGamesTabEligible"] = @NO;
+  return YES;
+}
+
 static BOOL RFFilterResponse(NSMutableDictionary *json, NSDictionary *payload, NSString *op, const RFContext *ctx) {
   if ([op isEqualToString:@"GetAllExperimentVariants"])
     return RFAdjustExperiments(RFMutableDict(payload), @"experimentVariants", ctx->prefs);
+  if ([op isEqualToString:@"GamesTabEligibility"]) return ctx->prefs.gamesTab && RFHideGamesTab(payload);
   for (size_t i = 0; i < sizeof(kFastPaths) / sizeof(kFastPaths[0]); i++) {
     const RFFastPath *fast = &kFastPaths[i];
     if (![op isEqualToString:fast->operation]) continue;

@@ -53,6 +53,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.followingSort = [defaults boolForKey:kRedditFilterFollowingSort];
   prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
   prefs.mediaSameSubreddit = [defaults boolForKey:kRedditFilterMediaSameSubreddit];
+  prefs.gamesTab = [defaults boolForKey:kRedditFilterGamesTab];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
   // Keep feed position: the kept posts were filtered with the old settings, so a change forgets them
   // (otherwise posts the new settings hide could come back). Not at launch, only when they change.
@@ -1322,6 +1323,35 @@ BOOL RFAccountsHaveClassicViewer(void) {
   return read;
 }
 
+#pragma mark - Games tab
+
+// Reddit keeps each account's answer to GamesTabEligibility in its settings (AccountSettings-<name>) for a
+// day, and builds the tab bar from it before asking again. Hiding sets a saved "eligible" to no, so the tab
+// goes at this launch. Showing it again (once it was hidden here) forgets the saved answers, so the app
+// asks the server.
+static NSString *const kRFGamesTabHiddenKey = @"RFGamesTabHidden";
+
+static void RFApplyGamesTabSwitch(BOOL hide) {
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  if (!hide && ![defaults boolForKey:kRFGamesTabHiddenKey]) return;
+  NSString *domain = NSBundle.mainBundle.bundleIdentifier;
+  NSDictionary *all = domain ? [defaults persistentDomainForName:domain] : nil;
+  for (NSString *key in all) {
+    if (![key hasPrefix:@"AccountSettings-"] || ![all[key] isKindOfClass:NSDictionary.class]) continue;
+    NSMutableDictionary *settings = [all[key] mutableCopy];
+    if (hide) {
+      if (![settings[@"gamesTabGQLEligibilityCachedValueKey2"] boolValue]) continue;
+      settings[@"gamesTabGQLEligibilityCachedValueKey2"] = @NO;
+    } else {
+      if (!settings[@"gamesTabGQLEligibilityFetchedAtKey2"] && !settings[@"gamesTabGQLEligibilityCachedValueKey2"]) continue;
+      [settings removeObjectsForKeys:@[ @"gamesTabGQLEligibilityFetchedAtKey2", @"gamesTabGQLEligibilityCachedValueKey2" ]];
+    }
+    [defaults setObject:settings forKey:key];
+  }
+  if (hide) [defaults setBool:YES forKey:kRFGamesTabHiddenKey];
+  else [defaults removeObjectForKey:kRFGamesTabHiddenKey];
+}
+
 #pragma mark - Swift model and UI hooks
 
 %group SwiftClasses
@@ -1409,8 +1439,10 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterBlockTrackers : @NO,
     kRedditFilterClassicCommentViewer : @NO,
     kRedditFilterMediaSameSubreddit : @NO,
+    kRedditFilterGamesTab : @NO,
   }];
   RFReloadPreferences();
+  RFApplyGamesTabSwitch(globalPrefs.gamesTab);
   if (globalPrefs.promoted || globalPrefs.followingSort || globalPrefs.classicCommentViewer) RFCleanCachedExperiments();
 
   %init;
