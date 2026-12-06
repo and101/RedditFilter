@@ -4,10 +4,15 @@
 
 static NSObject *gLock;
 static NSMutableDictionary<NSString *, NSString *> *gNames; // profile ID (t5_...) -> username
+// Saved, as the app can show the side menu from its own cache without asking Reddit again.
+static NSString *const kRFProfileNamesKey = @"RFFollowedProfileNames";
 
 __attribute__((constructor)) static void RFProfileFavouritesInit(void) {
   gLock = [NSObject new];
   gNames = [NSMutableDictionary dictionary];
+  NSDictionary *saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:kRFProfileNamesKey];
+  for (id key in saved)
+    if ([key isKindOfClass:NSString.class] && [saved[key] isKindOfClass:NSString.class]) gNames[key] = saved[key];
 }
 
 static NSDictionary *RFDictionary(id value) {
@@ -36,9 +41,15 @@ void RFProfileFavouritesNoteDrawer(NSData *response) {
     NSString *name = RFText(node[@"name"]), *profile = RFText(RFDictionary(node[@"profile"])[@"id"]);
     if (name && [profile hasPrefix:@"t5_"]) found[profile] = name;
   }
+  NSDictionary *names;
   @synchronized(gLock) {
+    BOOL changed = NO;
+    for (NSString *profile in found) changed |= ![gNames[profile] isEqualToString:found[profile]];
+    if (!changed) return;
     [gNames addEntriesFromDictionary:found];
+    names = [gNames copy];
   }
+  [NSUserDefaults.standardUserDefaults setObject:names forKey:kRFProfileNamesKey];
 }
 
 NSURLRequest *RFProfileFavouriteRequest(NSURLRequest *request, NSData *response) {
@@ -93,4 +104,5 @@ void RFProfileFavouritesForget(void) {
   @synchronized(gLock) {
     [gNames removeAllObjects];
   }
+  [NSUserDefaults.standardUserDefaults removeObjectForKey:kRFProfileNamesKey];
 }

@@ -33,11 +33,14 @@ static NSData *Answer(BOOL ok) {
 
 int main(void) {
   @autoreleasepool {
+    RFProfileFavouritesForget();
     NSData *refused = Answer(NO);
     Check(RFProfileFavouriteRequest(Favourite(@"t5_3k30p", @"FAVORITED"), refused) == nil,
           @"Leave a profile that isn't in the side menu alone");
 
     RFProfileFavouritesNoteDrawer(Drawer(@[ @[ @"spez", @"t5_3k30p" ], @[ @"bad name", @"t5_2" ] ]));
+    Check([[NSUserDefaults.standardUserDefaults dictionaryForKey:@"RFFollowedProfileNames"][@"t5_3k30p"] isEqual:@"spez"],
+          @"Save the names for after a restart");
     NSURLRequest *favourite = RFProfileFavouriteRequest(Favourite(@"t5_3k30p", @"FAVORITED"), refused);
     Check([favourite.URL.absoluteString isEqualToString:@"https://oauth.reddit.com/api/favorite?raw_json=1"], @"Use /api/favorite");
     Check([favourite.HTTPMethod isEqualToString:@"POST"], @"Send it as a POST");
@@ -72,6 +75,7 @@ int main(void) {
 
     RFProfileFavouritesForget();
     Check(RFProfileFavouriteRequest(Favourite(@"t5_3k30p", @"FAVORITED"), refused) == nil, @"Forget the names");
+    Check(![NSUserDefaults.standardUserDefaults objectForKey:@"RFFollowedProfileNames"], @"Forget the saved names too");
     NSLog(@"ProfileFavourites tests passed");
   }
   return 0;
