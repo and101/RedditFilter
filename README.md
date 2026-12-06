@@ -80,6 +80,7 @@ These are new, so they're off by default. They work in any app language. They're
 
 ### More
 
+- **Favourite followed users**: Reddit's servers turn down the star next to a followed user in the side menu, so Reddit says "Sorry, can't reach Reddit". RedditFilter makes the change through Reddit's older favourites request instead. This is always on.
 - **Open Reddit links here**: a separate Safari extension opens incoming Reddit links from Safari in the app, asking first each time. It does not block ads or enable the article browser.
 - **Stats**: see how much has been hidden in total, today and by filter, and how many tracker requests were blocked. It stays on your device.
 - **Backup**: export your settings, keywords and stats to a file, and import them later. No account details are included.

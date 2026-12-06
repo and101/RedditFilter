@@ -18,6 +18,7 @@
 #import "SwipeCollapse.h"
 #import "FeedSwipe.h"
 #import "FollowingSort.h"
+#import "ProfileFavourites.h"
 #import "SavedPosts.h"
 #import "ArchiveRestore.h"
 #import "ArchiveProfiles.h"
@@ -1106,6 +1107,30 @@ static BOOL RFIsAPIHost(NSString *host) {
       if (!hidden && [profileVariables[@"sort"] isEqual:@"NEW"]) return recoverDeleted(data, response);
       if (!hidden) return appHandler(data, response, error);
       answer(data, response);
+    };
+  }
+
+  // Favourites for followed users (ProfileFavourites.h): Reddit turns down the star for every profile, so
+  // the change goes through /api/favorite instead, and the app is told it worked.
+  if (completionHandler && !ownRequest && [operation isEqualToString:@"CommunityDrawerItemsV2"]) {
+    void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
+    completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
+      if (RFIsOK(response, error)) RFProfileFavouritesNoteDrawer(data);
+      appHandler(data, response, error);
+    };
+  }
+  if (completionHandler && !ownRequest && [operation isEqualToString:@"UpdateSubredditFavoriteState"]) {
+    void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
+    NSURLSession *session = self;
+    NSURLRequest *favouriteRequest = request;
+    completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
+      NSURLRequest *favourite = RFIsOK(response, error) ? RFProfileFavouriteRequest(favouriteRequest, data) : nil;
+      if (!favourite) return appHandler(data, response, error);
+      [[session dataTaskWithRequest:RFOwnRequest(favourite)
+                  completionHandler:^(NSData *favouriteData, NSURLResponse *favouriteResponse, NSError *favouriteError) {
+                    BOOL done = RFIsOK(favouriteResponse, favouriteError) && RFProfileFavouriteSucceeded(favouriteData);
+                    appHandler(done ? RFProfileFavouriteAnswer(data) : data, response, error);
+                  }] resume];
     };
   }
 

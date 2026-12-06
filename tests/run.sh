@@ -31,6 +31,10 @@ xcrun --sdk macosx clang -fobjc-arc -framework Foundation -Isrc \
   src/ArchiveRestore.m src/ArchiveProfiles.m tests/ArchiveProfilesTests.m -o "$test_dir/ArchiveProfilesTests"
 "$test_dir/ArchiveProfilesTests"
 
+xcrun --sdk macosx clang -fobjc-arc -framework Foundation -Isrc \
+  src/ProfileFavourites.m tests/ProfileFavouritesTests.m -o "$test_dir/ProfileFavouritesTests"
+"$test_dir/ProfileFavouritesTests"
+
 # Real responses, made small and anonymous. The number is how many ads they hold.
 replay_log="$test_dir/replay.log"
 tests/replay.sh tests/fixtures 9 >"$replay_log" || { cat "$replay_log"; exit 1; }
