@@ -27,6 +27,7 @@ typedef struct {
   BOOL followingSort; // turn on Reddit's own sort menu on the Following tab (an experiment)
   BOOL classicCommentViewer; // the full-screen media viewer from before the vertical post feed
   BOOL gamesTab; // hide the Games tab: the account is told it isn't eligible for it
+  BOOL noTranslations; // ask Reddit not to machine-translate posts and comments (not a filter)
 } RFPrefs;
 
 #ifdef __cplusplus
