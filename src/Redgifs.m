@@ -92,6 +92,14 @@ static void RFWithToken(NSString *rejected, void (^completion)(NSString *token))
                      }] resume];
 }
 
+static _Atomic BOOL gRFRedgifsViewerSound;
+void RFSetRedgifsViewerSound(BOOL on) { atomic_store_explicit(&gRFRedgifsViewerSound, on, memory_order_relaxed); }
+BOOL RFRedgifsViewerSound(void) { return atomic_load_explicit(&gRFRedgifsViewerSound, memory_order_relaxed); }
+
+void RFRedgifsWarmUp(void) {
+  RFWithToken(nil, ^(NSString *token){});
+}
+
 // Calls completion with the video URLs, NSNull if it has no sound, or nil if the lookup failed.
 // Retries once with a new token if the current one is rejected.
 static void RFLookUp(NSString *identifier, NSString *rejected, void (^completion)(id result)) {

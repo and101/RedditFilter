@@ -81,6 +81,9 @@ extern "C" void RFReloadPreferences(void) {
   RFSetDiagnosticsEnabled([defaults boolForKey:kRedditFilterDiagnostics]);
   // Start watching the network now, so the first page already knows whether it's on Wi-Fi.
   if (prefs.redgifsDirect && prefs.redgifsHD && prefs.redgifsHDWiFiOnly) RFRedgifsOnWiFi();
+  // RedGIFs needs a token before the first lookup: fetch it now, not while the first page waits.
+  if (prefs.redgifsDirect) RFRedgifsWarmUp();
+  RFSetRedgifsViewerSound(prefs.redgifsDirect);
   RFSetColoredComments([defaults boolForKey:kRedditFilterColoredComments],
                        [defaults boolForKey:kRedditFilterColoredCommentsApollo]);
   RFSetHideLinkPanel([defaults boolForKey:kRedditFilterHideLinkPanel]);
