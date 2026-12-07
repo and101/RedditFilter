@@ -64,7 +64,7 @@ To get it, see [Install](#install).
 - **Article links**: choose how links opened from a post show: **Reddit's viewer**, **Reddit's viewer, full page** (without the votes and comments panel), or **Safari**, an in-app Safari sheet that uses your Safari content blockers. See [Safari article links](#safari-article-links). The Safari option is by [dukevin](https://github.com/dukevin).
 - **Swipe to collapse**: swipe a comment to collapse it and its replies, or swipe further to collapse the whole thread. Choose left, right or both, with optional haptics. **Tap to collapse too** keeps tap and long press, and **AutoMod** always collapses AutoMod comments.
 - **Swipe posts**: in feeds, swipe a post left to upvote it, or further to downvote it, and swipe right to save it. Swiping again removes the vote or unsaves the post. Profiles keep Reddit's own swipes. It's on the **Swipe gestures** page.
-- **Classic comment viewer**: brings back the full-screen viewer for pictures and videos where swiping up opens the comments and swiping sideways shows the next post, instead of Reddit's vertical feed of posts. It's on the **Swipe gestures** page and off by default. Close and reopen Reddit after changing it. By [Vinceundco](https://github.com/Vinceundco).
+- **Keep classic comment viewer**: keeps the full-screen viewer for pictures and videos where swiping up opens the comments and swiping sideways shows the next post. Reddit is testing a vertical feed of posts instead, and this keeps the classic viewer if Reddit moves your account to it, so you'll only see a change then. It's on the **Swipe gestures** page and off by default. Close and reopen Reddit after changing it. By [Vinceundco](https://github.com/Vinceundco).
 - **Play RedGIFs directly**: Reddit's copies of RedGIFs videos have no sound, so this plays the originals from RedGIFs instead. **Prefer SD** and **Prefer SD on mobile data** keep data use down. Your device connects to RedGIFs directly, and Reddit's silent version plays if RedGIFs can't be reached.
 
 ### Experimental features
@@ -162,6 +162,6 @@ Based on original work by [level3tjg](https://github.com/level3tjg/RedditFilter)
 
 In-app Safari for article links by [dukevin](https://github.com/dukevin) ([#1](https://github.com/and101/RedditFilter/pull/1)).
 
-Classic comment viewer by [Vinceundco](https://github.com/Vinceundco) ([#2](https://github.com/and101/RedditFilter/pull/2)).
+"Keep classic comment viewer" by [Vinceundco](https://github.com/Vinceundco) ([#2](https://github.com/and101/RedditFilter/pull/2)).
 
 The sideloaded IPA includes [RedditSideloadFix](https://github.com/level3tjg/RedditSideloadFix) by level3tjg (MIT), with fixes, and [fishhook](https://github.com/facebook/fishhook) (BSD).

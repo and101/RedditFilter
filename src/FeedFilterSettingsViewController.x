@@ -106,7 +106,7 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/user,rpl3/hide,icon_hide", NO, kRedditFilterArchiveRestore},
     {kRedditFilterFollowingSort, @"Sort Following", @"Sort by Hot, Top and more",
      @"rpl3/sort,icon_sort", NO},
-    {kRedditFilterClassicCommentViewer, @"Classic comment viewer", @"Swipe up for the comments",
+    {kRedditFilterClassicCommentViewer, @"Keep classic comment viewer", @"Instead of Reddit's vertical feed",
      @"rpl3/swipeUp,rpl3/comment,icon_comment", NO},
     {kRedditFilterGamesTab, @"Games tab", @"Show the Games tab in the tab bar", @"rpl3/gameController,icon_controller", YES},
 };
@@ -200,8 +200,11 @@ static NSString *const kRootCellID = @"RFRootCellID"; // the root page's shorter
 @property(nonatomic, strong) UIImageView *disclosure;
 @property(nonatomic, strong) RFMenuButton *menuButton;
 @property(nonatomic, copy) NSString *iconKey; // the icon this row wants, as cells get reused
+@property(nonatomic, strong) UIButton *infoButton;
+@property(nonatomic, copy) NSString *infoText; // shown by the ⓘ button, nil for no button
 - (void)showDisclosure:(BOOL)show;
 - (void)showMenu:(UIMenu *)menu value:(NSString *)value;
+- (void)setInfo:(NSString *)text;
 @end
 
 @implementation RFSettingsCell {
@@ -209,6 +212,11 @@ static NSString *const kRootCellID = @"RFRootCellID"; // the root page's shorter
   NSLayoutConstraint *_labelsBeforeSwitch;
   NSLayoutConstraint *_labelsBeforeDisclosure;
   NSLayoutConstraint *_labelsBeforeMenu;
+  // With an ⓘ button, the text ends before it, and it sits before the switch or the menu.
+  NSLayoutConstraint *_labelsBeforeInfo;
+  NSLayoutConstraint *_infoBeforeSwitch;
+  NSLayoutConstraint *_infoBeforeMenu;
+  NSInteger _trailingKind; // 0 switch, 1 disclosure arrow, 2 menu
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
   self = [super initWithStyle:style reuseIdentifier:identifier];
@@ -242,16 +250,27 @@ static NSString *const kRootCellID = @"RFRootCellID"; // the root page's shorter
   _menuButton = [RFMenuButton buttonWithType:UIButtonTypeSystem];
   _menuButton.showsMenuAsPrimaryAction = YES;
   _menuButton.hidden = YES;
+  _infoButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [_infoButton setImage:[UIImage systemImageNamed:@"info.circle"
+                            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightRegular]]
+               forState:UIControlStateNormal];
+  _infoButton.tintColor = UIColor.secondaryLabelColor;
+  RFApplyTheme(_infoButton, @selector(setTintColor:), @selector(metaTextColor));
+  _infoButton.hidden = YES;
+  [_infoButton addTarget:self action:@selector(rfShowInfo) forControlEvents:UIControlEventTouchUpInside];
   UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[_mainLabel, _detailLabel]];
   labels.axis = UILayoutConstraintAxisVertical;
   labels.spacing = 0;
-  for (UIView *view in @[_rowIcon, labels, _accessorySwitch, _disclosure, _menuButton]) {
+  for (UIView *view in @[_rowIcon, labels, _accessorySwitch, _disclosure, _menuButton, _infoButton]) {
     view.translatesAutoresizingMaskIntoConstraints = NO;
     [self.contentView addSubview:view];
   }
   _labelsBeforeSwitch = [labels.trailingAnchor constraintEqualToAnchor:_accessorySwitch.leadingAnchor constant:-12];
   _labelsBeforeDisclosure = [labels.trailingAnchor constraintEqualToAnchor:_disclosure.leadingAnchor constant:-12];
   _labelsBeforeMenu = [labels.trailingAnchor constraintEqualToAnchor:_menuButton.leadingAnchor constant:-8];
+  _labelsBeforeInfo = [labels.trailingAnchor constraintEqualToAnchor:_infoButton.leadingAnchor constant:-4];
+  _infoBeforeSwitch = [_infoButton.trailingAnchor constraintEqualToAnchor:_accessorySwitch.leadingAnchor constant:-6];
+  _infoBeforeMenu = [_infoButton.trailingAnchor constraintEqualToAnchor:_menuButton.leadingAnchor constant:-2];
   // Root links leave room for About; text can still grow at larger sizes.
   BOOL root = [identifier isEqualToString:kRootCellID];
   CGFloat padding = root ? 7.0 : 10.0;
@@ -272,14 +291,51 @@ static NSString *const kRootCellID = @"RFRootCellID"; // the root page's shorter
     [_disclosure.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
     [_menuButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
     [_menuButton.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+    [_infoButton.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+    [_infoButton.widthAnchor constraintEqualToConstant:36],
+    [_infoButton.heightAnchor constraintEqualToConstant:44],
   ]];
   // The switch and the arrow keep their own size, so the text takes up the rest of the row.
-  for (UIView *view in @[_accessorySwitch, _disclosure, _menuButton]) {
+  for (UIView *view in @[_accessorySwitch, _disclosure, _menuButton, _infoButton]) {
     [view setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [view setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
   }
   self.selectionStyle = UITableViewCellSelectionStyleNone;
   return self;
+}
+// Where the text ends, for the row's kind and whether it has an ⓘ button.
+- (void)rfUpdateTrailing {
+  BOOL info = self.infoText.length && _trailingKind != 1;
+  self.infoButton.hidden = !info;
+  // Deactivate first so they never conflict.
+  for (NSLayoutConstraint *c in @[_labelsBeforeSwitch, _labelsBeforeDisclosure, _labelsBeforeMenu, _labelsBeforeInfo,
+                                  _infoBeforeSwitch, _infoBeforeMenu])
+    c.active = NO;
+  if (_trailingKind == 1) {
+    _labelsBeforeDisclosure.active = YES;
+  } else if (info) {
+    _labelsBeforeInfo.active = YES;
+    (_trailingKind == 2 ? _infoBeforeMenu : _infoBeforeSwitch).active = YES;
+  } else {
+    (_trailingKind == 2 ? _labelsBeforeMenu : _labelsBeforeSwitch).active = YES;
+  }
+}
+- (void)setInfo:(NSString *)text {
+  self.infoText = text;
+  self.infoButton.accessibilityLabel = [NSString stringWithFormat:@"About %@", self.mainLabel.text ?: @"this setting"];
+  [self rfUpdateTrailing];
+}
+- (void)rfShowInfo {
+  if (!self.infoText.length) return;
+  UIResponder *responder = self;
+  while (responder && ![responder isKindOfClass:UIViewController.class]) responder = responder.nextResponder;
+  UIViewController *controller = (UIViewController *)responder;
+  if (!controller) return;
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:self.mainLabel.text
+                                                                 message:self.infoText
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+  [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+  [controller presentViewController:alert animated:YES completion:nil];
 }
 - (void)showDisclosure:(BOOL)show {
   self.accessorySwitch.hidden = show;
@@ -287,19 +343,18 @@ static NSString *const kRootCellID = @"RFRootCellID"; // the root page's shorter
   self.menuButton.hidden = YES;
   self.menuButton.menu = nil;
   self.accessibilityValue = nil;
-  // Deactivate first so they never conflict.
-  _labelsBeforeMenu.active = NO;
-  (show ? _labelsBeforeSwitch : _labelsBeforeDisclosure).active = NO;
-  (show ? _labelsBeforeDisclosure : _labelsBeforeSwitch).active = YES;
+  _trailingKind = show ? 1 : 0;
+  self.infoText = nil;
+  [self rfUpdateTrailing];
   self.selectionStyle = show ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
 }
 - (void)showMenu:(UIMenu *)menu value:(NSString *)value {
   self.accessorySwitch.hidden = YES;
   self.disclosure.hidden = YES;
   self.menuButton.hidden = NO;
-  _labelsBeforeSwitch.active = NO;
-  _labelsBeforeDisclosure.active = NO;
-  _labelsBeforeMenu.active = YES;
+  _trailingKind = 2;
+  self.infoText = nil;
+  [self rfUpdateTrailing];
   UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
   config.title = value;
   config.image = [UIImage systemImageNamed:@"chevron.up.chevron.down"
@@ -621,72 +676,18 @@ static NSArray<NSDictionary *> *RFSectionChecks(id settings, RFSection section) 
   return RFDebugChecks(RFDebugSnapshot(settings), section == RFSectionAppChecks);
 }
 
+// Notes under a section. What each switch does is behind its ⓘ button instead.
 static NSString *RFFooterText(id settings, NSInteger section) {
   switch (RFSectionAt(settings, section)) {
-    case RFSectionStats: return nil;
-    case RFSectionFilters: return @"Turn off what you want to hide. Restart Reddit after changing \"Games tab\".";
-    case RFSectionCollapse: return nil;
-    case RFSectionSwipeHaptics: return @"For swipes on both posts and comments.";
-    case RFSectionMediaSwipe:
-      if (![NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterClassicCommentViewer] && RFAccountsHaveClassicViewer())
-        return @"In full screen, swipe up for the comments and sideways for the next post, instead of Reddit's "
-               @"vertical feed of posts. Your account already has this viewer, so this keeps it if Reddit "
-               @"switches you over.";
-      return @"In full screen, swipe up for the comments and sideways for the next post, instead of Reddit's "
-             @"vertical feed of posts. Close and reopen Reddit after changing this.";
-    case RFSectionPostSwipe:
-      return @"In feeds, swipe a post left to upvote or further left to downvote. Swipe right to save. "
-             @"Repeat the same swipe to undo it. Profiles keep Reddit's own swipes.";
-    case RFSectionFeed:
-      return @"Reddit jumps back to the top of Home after 10 minutes away. \"Keep feed position\" keeps your "
-             @"place in your Home feeds, even after Reddit closes. Pull down to refresh.\n\n"
-             @"Popular and Latest in the side menu keep their place only when \"Reopen screens\" reopens them. "
-             @"Reopened posts start at the top, with a button back to where you were.";
-    case RFSectionRestoreOptions:
-      return @"\"Restore for\" sets how long your place is kept after you leave Reddit.";
-    case RFSectionExperimental: return nil;
+    case RFSectionFilters: return @"Turn off what you want to hide.";
     case RFSectionExperimentalPages: return @"These are new, so they're off by default. They can stop working when Reddit changes.";
-    case RFSectionSwipe:
-      return @"Turn on \"Swipe left\" and \"Swipe right\" to collapse either way. Swiping a collapsed comment or the "
-             @"post itself still changes post or goes back. With \"Swipe to collapse\" off, a tap collapses comments "
-             @"as usual. "
-             @"A tap always reopens a collapsed comment.";
-    case RFSectionRedgifs:
-      return @"Plays RedGIFs' own videos with sound, connecting your device to RedGIFs directly. If RedGIFs "
-             @"can't be reached, Reddit's silent version plays. HD plays when a video has no SD version, and "
-             @"videos already loaded keep their quality if your network changes.";
-    case RFSectionAppearance:
-      return @"\"Safari\" opens articles in an in-app sheet that uses your Safari content blockers.";
-    case RFSectionRootFilters:
-    case RFSectionDisplay:
-    case RFSectionMore:
-    case RFSectionFilterChecks:
-    case RFSectionAppChecks:
-      return nil;
-    case RFSectionBackup:
-      return @"Backups hold no account details.";
-    case RFSectionDebug:
-      return RFDiagnosticsEnabled() ? nil
-                                    : @"If posts or ads come back, turn this on, use Reddit for a minute, then share "
-                                      @"the report.";
+    case RFSectionBackup: return @"Backups hold no account details.";
     case RFSectionResetChecks:
       return @"Use Reddit for a minute, then share the report. Nothing leaves your device unless you copy or share "
              @"it. Results are cleared when Reddit closes or you turn off \"Diagnostics\".";
     case RFSectionAbout: return @"Based on original work by level3tjg and NicholasBly.";
-    case RFSectionArchive:
-      return @"\"Show removed\" sends Arctic Shift the IDs of removed or deleted posts and comments you open, and "
-             @"the community of a deleted post. It shows the text if the archive saved it.\n\n\"Profiles too\" shows archived posts and comments on "
-             @"hidden profiles and restores deleted ones on other profiles. It sends Arctic Shift the usernames of "
-             @"the profiles you open, and the IDs of the posts their comments are on.";
-    case RFSectionHome:
-      return @"Reddit opens Home on the tab you last used. \"Start on Following\" opens it on Following every time.\n\n"
-             @"Restart Reddit after changing \"Sort Following\".";
-    case RFSectionPrivacy:
-      return @"Reddit's share links (…/s/…) are tied to your account, so Reddit can link everyone who opens one back "
-             @"to you. \"Clean share links\" shares the plain link instead.\n\n\"Block trackers\" stops known "
-             @"analytics, crash report and ad trackers. Reddit's own usage data is still sent. Logging in and feeds aren't affected.";
+    default: return nil;
   }
-  return nil;
 }
 
 // The switch tag of the row at this position, or -1 for rows without a switch.
@@ -777,8 +778,11 @@ static UITableViewCell *RFChoiceCell(UITableView *tableView, NSString *title, NS
 static UITableViewCell *RFArticleLinksCell(UITableView *tableView) {
   NSArray *names = @[ RFArticleChoiceName(RFArticleReddit), RFArticleChoiceName(RFArticleFullPage),
                       RFArticleChoiceName(RFArticleSafari) ];
-  return RFChoiceCell(tableView, @"Article links", @"rpl3/link,icon_link", @"link", names, RFCurrentArticleChoice(),
-                      ^(NSInteger index) { RFSetArticleChoice((RFArticleChoice)index); });
+  RFSettingsCell *cell = (RFSettingsCell *)RFChoiceCell(tableView, @"Article links", @"rpl3/link,icon_link", @"link", names,
+                                                        RFCurrentArticleChoice(),
+                                                        ^(NSInteger index) { RFSetArticleChoice((RFArticleChoice)index); });
+  [cell setInfo:@"\"Safari\" opens articles in an in-app sheet that uses your Safari content blockers."];
+  return cell;
 }
 
 static UITableViewCell *RFRestoreForCell(UITableView *tableView) {
@@ -786,12 +790,14 @@ static UITableViewCell *RFRestoreForCell(UITableView *tableView) {
   NSInteger current = [times indexOfObject:@([NSUserDefaults.standardUserDefaults integerForKey:kRedditFilterRestoreHours])];
   NSMutableArray *names = [NSMutableArray array];
   for (NSNumber *hours in times) [names addObject:RFRestoreTimeName(hours.integerValue)];
-  return RFChoiceCell(tableView, @"Restore for", @"rpl3/clock,rpl3/history,icon_clock", @"clock", names,
-                      current == NSNotFound ? -1 : current, ^(NSInteger index) {
-                        [NSUserDefaults.standardUserDefaults setInteger:times[index].integerValue
-                                                                 forKey:kRedditFilterRestoreHours];
-                        RFReloadPreferences();
-                      });
+  RFSettingsCell *cell = (RFSettingsCell *)RFChoiceCell(
+      tableView, @"Restore for", @"rpl3/clock,rpl3/history,icon_clock", @"clock", names, current == NSNotFound ? -1 : current,
+      ^(NSInteger index) {
+        [NSUserDefaults.standardUserDefaults setInteger:times[index].integerValue forKey:kRedditFilterRestoreHours];
+        RFReloadPreferences();
+      });
+  [cell setInfo:@"How long your place is kept after you leave Reddit."];
+  return cell;
 }
 
 // A row that opens something when tapped. It's the same cell as the switch rows, with the switch
@@ -883,6 +889,67 @@ static void RFKeepOneSwipeSide(UITableView *tableView, NSString *changedKey, BOO
       [RFSwitch((RFSettingsCell *)cell) setOn:YES animated:YES];
 }
 
+// What the ⓘ button next to a switch explains, or nil when its subtitle says it all.
+static NSString *RFInfoText(NSInteger tag) {
+  switch (tag) {
+    case RFGamesTab:
+      return @"Reddit adds a Games tab to the tab bar for some accounts. Turn this off to hide it. Restart Reddit "
+             @"after changing it.";
+    case RFStartFollowing:
+      return @"Reddit opens Home on the tab you last used. This opens it on Following every time.";
+    case RFFollowingSort:
+      return @"Adds a sort menu to the Following tab: Best, New, Hot, or Top and Controversial over a time range. "
+             @"Restart Reddit after changing it.";
+    case RFSwipe:
+      return @"Swipe a comment to collapse it, or swipe further to collapse the whole thread. Swiping a collapsed "
+             @"comment or the post itself still changes post or goes back. With this off, a tap collapses comments "
+             @"as usual. A tap always reopens a collapsed comment.\n\nTurn on \"Swipe left\" and \"Swipe right\" "
+             @"to collapse either way.";
+    case RFSwipePosts:
+      return @"In feeds, swipe a post left to upvote or further left to downvote. Swipe right to save. Repeat the "
+             @"same swipe to undo it. Profiles keep Reddit's own swipes.";
+    case RFHaptics: return @"For swipes on both posts and comments.";
+    case RFClassicCommentViewer: {
+      NSString *info = @"In full screen, the classic viewer opens the comments when you swipe up, and the next post "
+                       @"when you swipe sideways. Reddit is testing a vertical feed instead, where swiping up shows "
+                       @"the next post. If Reddit moves your account to it, this keeps the classic viewer.";
+      if (![NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterClassicCommentViewer] && RFAccountsHaveClassicViewer())
+        info = [info stringByAppendingString:@"\n\nYour account has the classic viewer now, so you won't see a "
+                                             @"change unless Reddit moves you."];
+      return [info stringByAppendingString:@"\n\nClose and reopen Reddit after changing this."];
+    }
+    case RFKeepFeed:
+      return @"Reddit jumps back to the top of Home after 10 minutes away. This keeps your place in your Home "
+             @"feeds, even after Reddit closes. Pull down to refresh.";
+    case RFRestoreScreens:
+      return @"Reopens the communities, posts and other screens you had open. Popular and Latest in the side menu "
+             @"keep their place only when they're reopened. Reopened posts start at the top, with a button back to "
+             @"where you were.";
+    case RFDirect:
+      return @"Plays RedGIFs' own videos with sound, connecting your device to RedGIFs directly. If RedGIFs can't "
+             @"be reached, Reddit's silent version plays.";
+    case RFSD:
+      return @"HD plays when a video has no SD version, and videos already loaded keep their quality if your "
+             @"network changes.";
+    case RFDiagnostics:
+      return @"If posts or ads come back, turn this on, use Reddit for a minute, then share the report.";
+    case RFArchiveRestore:
+      return @"Sends Arctic Shift, a public archive of Reddit, the IDs of removed or deleted posts and comments you "
+             @"open, and the community of a deleted post. It shows the text if the archive saved it.";
+    case RFArchiveProfiles:
+      return @"Shows archived posts and comments on hidden profiles and restores deleted ones on other profiles. "
+             @"It sends Arctic Shift the usernames of the profiles you open, and the IDs of the posts their comments "
+             @"are on.";
+    case RFCleanShare:
+      return @"Reddit's share links (…/s/…) are tied to your account, so Reddit can link everyone who opens one "
+             @"back to you. This shares the plain link instead.";
+    case RFBlockTrackers:
+      return @"Stops known analytics, crash report and ad trackers. Reddit's own usage data is still sent. Logging "
+             @"in and feeds aren't affected.";
+    default: return nil;
+  }
+}
+
 static void RFConfigureToggleCell(RFSettingsCell *cell, NSInteger tag, id target) {
   const RFToggleRow *row = RFToggleRowForTag(tag);
   cell.accessibilityLabel = row->title;
@@ -901,6 +968,7 @@ static void RFConfigureToggleCell(RFSettingsCell *cell, NSInteger tag, id target
   toggle.tag = tag;
   toggle.accessibilityLabel = row->title;
   toggle.accessibilityHint = row->subtitle;
+  [cell setInfo:RFInfoText(tag)];
   // Only remove our own action (cells get reused), never Reddit's.
   [toggle removeTarget:target action:NULL forControlEvents:UIControlEventAllEvents];
   [toggle addTarget:target action:@selector(rfToggleChanged:) forControlEvents:UIControlEventValueChanged];
