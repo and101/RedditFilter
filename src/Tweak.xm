@@ -57,7 +57,6 @@ extern "C" void RFReloadPreferences(void) {
   prefs.archiveProfiles = prefs.archiveRestore && [defaults boolForKey:kRedditFilterArchiveProfiles];
   prefs.followingSort = [defaults boolForKey:kRedditFilterFollowingSort];
   prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
-  prefs.mediaSameSubreddit = [defaults boolForKey:kRedditFilterMediaSameSubreddit];
   prefs.gamesTab = [defaults boolForKey:kRedditFilterGamesTab];
   // Hidden during a session, Reddit can save the filtered answer before the next launch.
   if (prefs.gamesTab && ![defaults boolForKey:kRFGamesTabHiddenKey]) [defaults setBool:YES forKey:kRFGamesTabHiddenKey];
@@ -282,84 +281,6 @@ static BOOL RFIsOK(NSURLResponse *response, NSError *error) {
 // How long a page waits for RedditFilter's extra steps (RedGIFs videos, full post text, the next
 // page) before it's shown without the ones that haven't finished.
 static const double kRFExtraStepsDeadline = 5.0;
-
-#pragma mark - Stay in the subreddit
-
-// A page of the full-screen viewer's next posts with only the subreddit's own. Reddit mixes in posts
-// from similar subreddits, about half of each page, so a page left short asks for the next one too (a
-// few at most), and the app gets them together, with the last one's cursor to carry on from.
-static const NSUInteger kRFMediaPageMinPosts = 5;
-static const int kRFMediaPageMaxExtra = 3;
-
-// Marks the extra pages asked for here: RedditFilter's own, but still a page the viewer plays, so
-// RedGIFs videos on them are swapped too.
-static NSString *const kRFMediaTopUp = @"RedditFilterMediaTopUp";
-
-// note keeps the page as far as it's got, for when the deadline passes before the extra pages are back,
-// and says whether the app is still waiting for it. timeLeft is what's left of the first page's 5s.
-static void RFMediaPageStep(NSURLSession *session, NSURLRequest *request, NSSet<NSString *> *communities,
-                            NSData *earlier, NSURLResponse *firstResponse, int extra, NSData *data,
-                            NSURLResponse *response, NSError *error,
-                            void (^appHandler)(NSData *, NSURLResponse *, NSError *), BOOL (^note)(NSData *),
-                            double timeLeft) {
-  if (!RFIsOK(response, error)) {
-    if (earlier) return appHandler(earlier, firstResponse, nil); // what it had before the extra page failed
-    return appHandler(data, response, error);
-  }
-  NSUInteger posts = 0;
-  NSString *next = nil;
-  NSData *page = RFMediaPageInCommunities(data, communities, earlier, &posts, &next);
-  if (!page) return appHandler(earlier ?: data, firstResponse ?: response, nil);
-  NSURLRequest *more = posts < kRFMediaPageMinPosts && extra < kRFMediaPageMaxExtra && (note || timeLeft > 0)
-                           ? RFMediaFeedRequestAfter(request, next)
-                           : nil;
-  if (!more) return appHandler(page, firstResponse ?: response, nil);
-  NSURLResponse *first = firstResponse ?: response;
-  if (!note) {
-    // The first extra page: from here the app gets the page once, when the last one is back or the
-    // deadline passes, whichever is first.
-    NSObject *lock = [NSObject new];
-    __block NSData *latest = page;
-    __block BOOL delivered = NO;
-    void (^original)(NSData *, NSURLResponse *, NSError *) = appHandler;
-    NSOperationQueue *queue = session.delegateQueue;
-    appHandler = ^(NSData *d, NSURLResponse *r, NSError *e) {
-      @synchronized(lock) {
-        if (delivered) return;
-        delivered = YES;
-      }
-      original(d, r, e);
-    };
-    note = ^BOOL(NSData *p) {
-      @synchronized(lock) {
-        latest = p;
-        return !delivered;
-      }
-    };
-    void (^once)(NSData *, NSURLResponse *, NSError *) = appHandler;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeLeft * NSEC_PER_SEC)),
-                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                     NSData *p;
-                     @synchronized(lock) {
-                       p = latest;
-                     }
-                     void (^hand)(void) = ^{
-                       once(p, first, nil);
-                     };
-                     if (queue) [queue addOperationWithBlock:hand];
-                     else hand();
-                   });
-  } else if (!note(page)) {
-    return; // already shown without the extra pages, so the app asks for the next ones itself
-  }
-  NSMutableURLRequest *topUp = [RFOwnRequest(more) mutableCopy];
-  [NSURLProtocol setProperty:@YES forKey:kRFMediaTopUp inRequest:topUp];
-  [[session dataTaskWithRequest:topUp
-              completionHandler:^(NSData *moreData, NSURLResponse *moreResponse, NSError *moreError) {
-                RFMediaPageStep(session, more, communities, page, first, extra + 1, moreData, moreResponse, moreError,
-                                appHandler, note, 0);
-              }] resume];
-}
 
 #pragma mark - A live post to copy a deleted one from
 
@@ -1206,29 +1127,6 @@ static BOOL RFIsAPIHost(NSString *host) {
     };
   }
 
-  // Stay in the subreddit: the full-screen viewer opened from a subreddit only moves through its posts.
-  // Wraps the app's handler, so it gets each page after the filters below have been through it.
-  NSSet<NSString *> *mediaCommunities =
-      completionHandler && prefs.mediaSameSubreddit && !ownRequest &&
-              ([operation isEqualToString:@"RecommendedMedia"] || [operation isEqualToString:@"OptimizedRecommendedMedia"])
-          ? RFMediaFeedCommunities(RFArchiveRequestVariables(request))
-          : nil;
-  // When the page arrived, so the extra pages only get what's left of its 5s after the steps below.
-  NSMutableArray<NSDate *> *mediaArrived = mediaCommunities ? [NSMutableArray array] : nil;
-  if (mediaCommunities) {
-    void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
-    NSURLSession *session = self;
-    NSURLRequest *mediaRequest = request;
-    completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
-      NSDate *arrived;
-      @synchronized(mediaArrived) {
-        arrived = mediaArrived.firstObject;
-      }
-      double timeLeft = kRFExtraStepsDeadline + (arrived ? arrived.timeIntervalSinceNow : 0);
-      RFMediaPageStep(session, mediaRequest, mediaCommunities, nil, nil, 0, data, response, error, appHandler, nil, timeLeft);
-    };
-  }
-
   if (!completionHandler || !RFPrefsAnyEnabled(prefs) || !RFIsAPIHost(host)) return %orig(request, completionHandler);
 
   if ([operation isEqualToString:@"FeedPostDetailsByIds"]) RFRememberPostDetailsRequest(request);
@@ -1299,8 +1197,7 @@ static BOOL RFIsAPIHost(NSString *host) {
         // anything). The two are fetched side by side, so slow RedGIFs lookups can't use up the
         // keyword check's time, then applied to the page together.
         NSURLRequest *details = RFPostDetailsRequest(request, data, prefs);
-        NSArray *redgifs = prefs.redgifsDirect && (![NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request] ||
-                                                   [NSURLProtocol propertyForKey:kRFMediaTopUp inRequest:request])
+        NSArray *redgifs = prefs.redgifsDirect && ![NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request]
                                ? RFRedgifsIds(data)
                                : nil;
         BOOL hd = prefs.redgifsHD && (!prefs.redgifsHDWiFiOnly || RFRedgifsOnWiFi());
@@ -1356,15 +1253,6 @@ static BOOL RFIsAPIHost(NSString *host) {
           topUpAndFinish(updated);
         });
       };
-  if (mediaArrived) {
-    void (^filter)(NSData *, NSURLResponse *, NSError *) = filteringHandler;
-    filteringHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
-      @synchronized(mediaArrived) {
-        [mediaArrived addObject:[NSDate date]];
-      }
-      filter(data, response, error);
-    };
-  }
   return %orig(request, filteringHandler);
 }
 %end
@@ -1537,7 +1425,6 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterArchiveProfiles : @NO,
     kRedditFilterBlockTrackers : @NO,
     kRedditFilterClassicCommentViewer : @NO,
-    kRedditFilterMediaSameSubreddit : @NO,
     kRedditFilterGamesTab : @NO,
   }];
   RFReloadPreferences();

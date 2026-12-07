@@ -200,48 +200,6 @@ int main(void) {
     Check(RFCachedVerticalViewer([@"not json" dataUsingEncoding:NSUTF8StringEncoding]) == -1 && RFCachedVerticalViewer(nil) == -1,
           @"Can't tell from an unreadable cache");
 
-    // Stay in the subreddit: the full-screen viewer's next posts, from the subreddit it was opened from.
-    NSDictionary *seeded = @{@"mediaFeedContext": @{@"feedEndpoint": @"COMMUNITY", @"seedSubredditIds": @[@"t5_a"],
-                                                    @"postId": @"t3_0"}};
-    Check([RFMediaFeedCommunities(seeded) isEqual:[NSSet setWithObject:@"t5_a"]], @"Read the subreddit the viewer was opened from");
-    Check(RFMediaFeedCommunities(@{@"mediaFeedContext": @{@"feedEndpoint": @"HOME", @"seedSubredditIds": @[@"t5_a"]}}) == nil &&
-          RFMediaFeedCommunities(@{@"mediaFeedContext": @{@"feedEndpoint": @"COMMUNITY", @"seedSubredditIds": @[]}}) == nil &&
-          RFMediaFeedCommunities(nil) == nil,
-          @"Leave the viewer alone when it wasn't opened from a subreddit");
-    NSDictionary *(^mediaPost)(NSString *, NSString *) = ^NSDictionary *(NSString *identifier, NSString *community) {
-      return @{@"node": @{@"__typename": @"SubredditPost", @"id": identifier, @"subreddit": @{@"id": community, @"name": community}}};
-    };
-    NSDictionary *mediaAd = @{@"node": @{@"__typename": @"AdPost", @"id": @"t3_ad"}};
-    NSDictionary *(^mediaPage)(NSArray *, BOOL, NSString *) = ^NSDictionary *(NSArray *edges, BOOL more, NSString *cursor) {
-      return @{@"data": @{@"recommendedMediaFeed": @{@"elements": @{@"edges": edges,
-                                                                     @"pageInfo": @{@"hasNextPage": @(more), @"endCursor": cursor}}}}};
-    };
-    NSData *(^json)(id) = ^NSData *(id object) { return [NSJSONSerialization dataWithJSONObject:object options:0 error:NULL]; };
-    NSArray *(^edgeIds)(NSData *) = ^NSArray *(NSData *data) {
-      NSDictionary *page = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-      return [page[@"data"][@"recommendedMediaFeed"][@"elements"][@"edges"] valueForKeyPath:@"node.id"];
-    };
-    NSSet *communityA = [NSSet setWithObject:@"t5_a"];
-    NSUInteger mediaPosts = 99;
-    NSString *mediaCursor = nil;
-    NSData *firstMedia = RFMediaPageInCommunities(json(mediaPage(@[mediaPost(@"t3_1", @"t5_a"), mediaPost(@"t3_2", @"t5_b"), mediaAd,
-                                                                    mediaPost(@"t3_3", @"t5_a")], YES, @"c1")),
-                                                  communityA, nil, &mediaPosts, &mediaCursor);
-    Check([edgeIds(firstMedia) isEqual:(@[@"t3_1", @"t3_ad", @"t3_3"])] && mediaPosts == 2 && [mediaCursor isEqual:@"c1"],
-          @"Keep only the subreddit's posts (and ads, for Promoted), with the next page's cursor");
-    NSData *secondMedia = RFMediaPageInCommunities(json(mediaPage(@[mediaPost(@"t3_3", @"t5_a"), mediaPost(@"t3_4", @"t5_c"),
-                                                                     mediaPost(@"t3_5", @"t5_a")], NO, @"c2")),
-                                                   communityA, firstMedia, &mediaPosts, &mediaCursor);
-    Check([edgeIds(secondMedia) isEqual:(@[@"t3_1", @"t3_ad", @"t3_3", @"t3_5"])] && mediaPosts == 3 && mediaCursor == nil,
-          @"Add the next page's posts once each, ending where Reddit's feed ends");
-    Check(RFMediaPageInCommunities([@"not json" dataUsingEncoding:NSUTF8StringEncoding], communityA, nil, &mediaPosts, &mediaCursor) == nil,
-          @"Ignore unreadable media pages");
-    NSMutableURLRequest *mediaRequest = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]];
-    mediaRequest.HTTPBody = json(@{@"operationName": @"RecommendedMedia", @"variables": @{@"pageSize": @10, @"after": @"c0"}});
-    NSDictionary *afterVariables = [NSJSONSerialization JSONObjectWithData:RFMediaFeedRequestAfter(mediaRequest, @"c1").HTTPBody
-                                                                   options:0 error:NULL][@"variables"];
-    Check([afterVariables isEqual:(@{@"pageSize": @10, @"after": @"c1"})], @"Ask for the page after the last one");
-
     NSArray *cards = @[
       Card(@{@"__typename": @"IndicatorsCell", @"indicators": @[@"NSFW"]}),
       Card(@{@"__typename": @"TitleWithThumbnailCell", @"indicatorsCell": @{@"indicators": @[@"nsfw"]}}),

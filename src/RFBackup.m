@@ -54,7 +54,6 @@ static NSString *const kRFBackupSettingKeys[] = {
     kRedditFilterArchiveRestore,
     kRedditFilterArchiveProfiles,
     kRedditFilterClassicCommentViewer,
-    kRedditFilterMediaSameSubreddit,
     kRedditFilterGamesTab,
 };
 static const NSInteger kRFBackupSettingKeyCount = sizeof(kRFBackupSettingKeys) / sizeof(kRFBackupSettingKeys[0]);

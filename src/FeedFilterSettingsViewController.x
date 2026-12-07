@@ -34,7 +34,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFAwards, RFScores, RFColoured, RFApollo, RFKeywordComments, RFKeywordReplies,
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
-  RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer, RFMediaSameSubreddit,
+  RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
   RFGamesTab,
 };
 static const RFToggleRow kToggleRows[] = {
@@ -108,8 +108,6 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/sort,icon_sort", NO},
     {kRedditFilterClassicCommentViewer, @"Classic comment viewer", @"Swipe up for the comments",
      @"rpl3/swipeUp,rpl3/comment,icon_comment", NO},
-    {kRedditFilterMediaSameSubreddit, @"Stay in the subreddit", @"No posts from similar subreddits",
-     @"rpl3/community,icon_community", NO},
     {kRedditFilterGamesTab, @"Games tab", @"Show the Games tab in the tab bar", @"rpl3/gameController,icon_controller", YES},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
@@ -546,7 +544,7 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
     case RFSectionArchive: return @[@(RFArchiveRestore), @(RFArchiveProfiles)];
     case RFSectionPostSwipe: return @[@(RFSwipePosts)];
     case RFSectionSwipeHaptics: return @[@(RFHaptics)];
-    case RFSectionMediaSwipe: return @[@(RFClassicCommentViewer), @(RFMediaSameSubreddit)];
+    case RFSectionMediaSwipe: return @[@(RFClassicCommentViewer)];
     default: return @[];
   }
 }
@@ -633,11 +631,9 @@ static NSString *RFFooterText(id settings, NSInteger section) {
       if (![NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterClassicCommentViewer] && RFAccountsHaveClassicViewer())
         return @"In full screen, swipe up for the comments and sideways for the next post, instead of Reddit's "
                @"vertical feed of posts. Your account already has this viewer, so this keeps it if Reddit "
-               @"switches you over. With \"Stay in the subreddit\", posts opened from a subreddit only move on to "
-               @"its own posts.";
+               @"switches you over.";
       return @"In full screen, swipe up for the comments and sideways for the next post, instead of Reddit's "
-             @"vertical feed of posts. Close and reopen Reddit after changing this. With \"Stay in the "
-             @"subreddit\", posts opened from a subreddit only move on to its own posts.";
+             @"vertical feed of posts. Close and reopen Reddit after changing this.";
     case RFSectionPostSwipe:
       return @"In feeds, swipe a post left to upvote or further left to downvote. Swipe right to save. "
              @"Repeat the same swipe to undo it. Profiles keep Reddit's own swipes.";
