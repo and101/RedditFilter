@@ -1426,6 +1426,9 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterBlockTrackers : @NO,
     kRedditFilterClassicCommentViewer : @NO,
     kRedditFilterGamesTab : @NO,
+    kRedditFilterSideMenuGames : @NO,
+    kRedditFilterSideMenuResources : @NO,
+    kRedditFilterSideMenuRedditPro : @NO,
   }];
   RFReloadPreferences();
   RFApplyGamesTabSwitch(globalPrefs.gamesTab);

@@ -35,7 +35,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
-  RFGamesTab,
+  RFGamesTab, RFSideMenuGames, RFSideMenuResources, RFSideMenuRedditPro,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -109,6 +109,9 @@ static const RFToggleRow kToggleRows[] = {
     {kRedditFilterClassicCommentViewer, @"Keep classic comment viewer", @"Instead of Reddit's vertical feed",
      @"rpl3/swipeUp,rpl3/comment,icon_comment", NO},
     {kRedditFilterGamesTab, @"Games tab", @"Show the Games tab in the tab bar", @"rpl3/gameController,icon_controller", YES},
+    {kRedditFilterSideMenuGames, @"Games on Reddit", @"Show it in the side menu", @"rpl3/gameController,icon_controller", YES},
+    {kRedditFilterSideMenuResources, @"Resources", @"Show it in the side menu", @"rpl3/openBook", YES},
+    {kRedditFilterSideMenuRedditPro, @"Reddit Pro", @"Show it in the side menu", @"rpl3/pieChart", YES},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;
@@ -514,7 +517,7 @@ typedef NS_ENUM(NSInteger, RFSection) {
   RFSectionAppearance, RFSectionRootFilters, RFSectionDisplay, RFSectionMore, RFSectionFeed,
   RFSectionExperimental, RFSectionRestoreOptions, RFSectionPrivacy, RFSectionHome, RFSectionPostSwipe,
   RFSectionSwipeHaptics, RFSectionFilterChecks, RFSectionAppChecks, RFSectionResetChecks, RFSectionArchive,
-  RFSectionExperimentalPages, RFSectionMediaSwipe,
+  RFSectionExperimentalPages, RFSectionMediaSwipe, RFSectionSideMenu,
 };
 
 // The IPA includes the Safari extension unless it was built without it.
@@ -567,7 +570,7 @@ static NSArray<NSNumber *> *RFSections(id settings) {
     case RFPageExperimental: return @[@(RFSectionExperimentalPages)];
     case RFPageFeedPosition: return @[@(RFSectionFeed), @(RFSectionRestoreOptions)];
     case RFPageArchive: return @[@(RFSectionArchive)];
-    case RFPageAppearance: return @[@(RFSectionAppearance)];
+    case RFPageAppearance: return @[@(RFSectionAppearance), @(RFSectionSideMenu)];
     case RFPageCollapse:
       return @[@(RFSectionSwipe), @(RFSectionCollapse), @(RFSectionPostSwipe), @(RFSectionMediaSwipe),
                @(RFSectionSwipeHaptics)];
@@ -600,6 +603,7 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
     case RFSectionPostSwipe: return @[@(RFSwipePosts)];
     case RFSectionSwipeHaptics: return @[@(RFHaptics)];
     case RFSectionMediaSwipe: return @[@(RFClassicCommentViewer)];
+    case RFSectionSideMenu: return @[@(RFSideMenuGames), @(RFSideMenuResources), @(RFSideMenuRedditPro)];
     default: return @[];
   }
 }
@@ -634,6 +638,7 @@ static NSString *RFHeaderText(id settings, NSInteger section) {
     case RFSectionSwipe: return @"COMMENTS";
     case RFSectionPostSwipe: return @"POSTS";
     case RFSectionMediaSwipe: return @"PICTURES AND VIDEOS";
+    case RFSectionSideMenu: return @"SIDE MENU";
     case RFSectionFilterChecks: return @"FILTER CHECKS";
     case RFSectionAppChecks: return @"APP CHECKS";
     default: return nil;
@@ -680,6 +685,7 @@ static NSArray<NSDictionary *> *RFSectionChecks(id settings, RFSection section) 
 static NSString *RFFooterText(id settings, NSInteger section) {
   switch (RFSectionAt(settings, section)) {
     case RFSectionFilters: return @"Turn off what you want to hide.";
+    case RFSectionSideMenu: return @"Sections of the menu behind the sidebar button on Home.";
     case RFSectionExperimentalPages: return @"These are new, so they're off by default. They can stop working when Reddit changes.";
     case RFSectionBackup: return @"Backups hold no account details.";
     case RFSectionResetChecks:
