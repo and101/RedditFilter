@@ -22,6 +22,7 @@ adPayload
 AdPost
 CellGroup
 RelatedAnswersFeedUnit
+RelatedPostsFeedUnit
 CommunityRecommendationsUnitCell
 # Long pressing the sidebar button opens RedditFilter
 reddit_community__community_drawer__bar_button

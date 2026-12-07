@@ -237,12 +237,13 @@ int main(void) {
 
     NSDictionary *extras = Post(@{@"detailComponents": @{@"components": @{@"edges": @[
       @{@"node": @{@"__typename": @"RelatedAnswersFeedUnit"}},
-      @{@"node": @{@"__typename": @"PostContent"}}
+      @{@"node": @{@"__typename": @"PostContent"}},
+      @{@"node": @{@"__typename": @"RelatedPostsFeedUnit", @"title": @"Related posts", @"components": @[]}}
     ]}}});
     for (NSString *op in @[@"PostInfoById", @"Unknown"]) {
       NSArray *edges = Filter(extras, op, recommended)[@"data"][@"postInfoById"][@"detailComponents"][@"components"][@"edges"];
-      Check(edges.count == 1 && [edges[0][@"node"][@"__typename"] isEqual:@"PostContent"], @"Remove related answers and preserve post content");
-      Check([Filter(extras, op, off) isEqual:extras], @"Disabled recommendations preserve related answers");
+      Check(edges.count == 1 && [edges[0][@"node"][@"__typename"] isEqual:@"PostContent"], @"Remove related answers and posts and preserve post content");
+      Check([Filter(extras, op, off) isEqual:extras], @"Disabled recommendations preserve related answers and posts");
     }
     NSDictionary *pageAds = Post(@{@"detailComponents": @{@"components": @{@"edges": @[
       @{@"node": @{@"__typename": @"ConversationAdFeedUnit", @"id": @"a"}},
