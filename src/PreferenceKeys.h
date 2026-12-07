@@ -21,6 +21,7 @@
 #define kRedditFilterExtraCards @"kRedditFilterExtraCards" // hide suggestion, promo and survey cards in feeds
 #define kRedditFilterRefreshPill @"kRedditFilterRefreshPill" // hide the floating "new posts" button on Home
 #define kRedditFilterGamesTab @"kRedditFilterGamesTab" // hide the Games tab in the tab bar
+#define kRedditFilterSideMenuRecent @"kRedditFilterSideMenuRecent" // hide "Recently visited" in the side menu
 #define kRedditFilterSideMenuGames @"kRedditFilterSideMenuGames" // hide "Games on Reddit" in the side menu
 #define kRedditFilterSideMenuResources @"kRedditFilterSideMenuResources" // hide "Resources" in the side menu
 #define kRedditFilterSideMenuRedditPro @"kRedditFilterSideMenuRedditPro" // hide "Reddit Pro" in the side menu

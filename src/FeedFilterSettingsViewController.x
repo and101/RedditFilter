@@ -35,7 +35,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
-  RFGamesTab, RFSideMenuGames, RFSideMenuResources, RFSideMenuRedditPro,
+  RFGamesTab, RFSideMenuGames, RFSideMenuResources, RFSideMenuRedditPro, RFSideMenuRecent,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -112,6 +112,7 @@ static const RFToggleRow kToggleRows[] = {
     {kRedditFilterSideMenuGames, @"Games on Reddit", @"Show it in the side menu", @"rpl3/gameController,icon_controller", YES},
     {kRedditFilterSideMenuResources, @"Resources", @"Show it in the side menu", @"rpl3/openBook", YES},
     {kRedditFilterSideMenuRedditPro, @"Reddit Pro", @"Show it in the side menu", @"rpl3/pieChart", YES},
+    {kRedditFilterSideMenuRecent, @"Recently visited", @"Show it in the side menu", @"rpl3/history,rpl3/recent", YES},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;
@@ -603,7 +604,7 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
     case RFSectionPostSwipe: return @[@(RFSwipePosts)];
     case RFSectionSwipeHaptics: return @[@(RFHaptics)];
     case RFSectionMediaSwipe: return @[@(RFClassicCommentViewer)];
-    case RFSectionSideMenu: return @[@(RFSideMenuGames), @(RFSideMenuResources), @(RFSideMenuRedditPro)];
+    case RFSectionSideMenu: return @[@(RFSideMenuRecent), @(RFSideMenuGames), @(RFSideMenuResources), @(RFSideMenuRedditPro)];
     default: return @[];
   }
 }
@@ -685,7 +686,7 @@ static NSArray<NSDictionary *> *RFSectionChecks(id settings, RFSection section) 
 static NSString *RFFooterText(id settings, NSInteger section) {
   switch (RFSectionAt(settings, section)) {
     case RFSectionFilters: return @"Turn off what you want to hide.";
-    case RFSectionSideMenu: return @"Sections of the menu behind the sidebar button on Home.";
+    case RFSectionSideMenu: return @"Sections of the menu behind the sidebar button on Home. Restart Reddit after changing them.";
     case RFSectionExperimentalPages: return @"These are new, so they're off by default. They can stop working when Reddit changes.";
     case RFSectionBackup: return @"Backups hold no account details.";
     case RFSectionResetChecks:
