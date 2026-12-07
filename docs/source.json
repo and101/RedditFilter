@@ -42,12 +42,12 @@
         {
           "version": "2026.48.0",
           "buildVersion": "681739",
-          "marketingVersion": "1.4.2 (Reddit 2026.48.0)",
-          "date": "2026-12-02",
-          "localizedDescription": "RedditFilter 1.4.2, built for Reddit 2026.48.0.\n\nNew in 1.4.2\n\n• Sort Following: adds a sort menu to the Following tab: Best, New, Hot, or Top and Controversial for the past hour, day, week, month, year or all time. It's on the Posts and ads page. Restart Reddit after turning it on or off.\n• Show removed: shows the original text of removed and deleted comments, and the title and text of removed posts, when they can be found in Arctic Shift, a public archive of Reddit. A post its author deleted is shown in full, and so are comments their authors deleted. Recovered ones are marked. It sends the archive the IDs of the removed posts and comments you open, so it's off by default.\n• Profiles too: fills the Posts and Comments tabs of profiles that hide them with what the archive saved. On other profiles, posts and comments that were deleted or removed are put back where they were, when the tab is sorted by New, and the list goes on past Reddit's last page when the archive has more. It sends the archive the usernames of the profiles you open.\n• Experimental features now opens two pages: Feed position (Keep feed position, Reopen screens and their options) and Archive (Show removed and Profiles too).\n• Diagnostics has two new checks: Archive, which shows whether Arctic Shift and Reddit's lookups are answering, and Other post page parts, which lists parts of a post page RedditFilter doesn't recognise.\n• Backups include the new switches.\n\nFixes\n\n• Reddit 2026.48.0: the full text of feed posts loads again, and Reopen screens finds searches again.\n• Ads on post pages: the conversation ads Reddit 2026.48.0 can add among a post's parts are now hidden with Promoted.",
-          "downloadURL": "https://github.com/and101/RedditFilter/releases/download/v2026.48.0-1.4.2/RedditFilter_2026.48.0-1.4.2.ipa",
-          "size": 148832961,
-          "sha256": "7229533047fa0e278c32008b926abf90588574548442c0342b57ae283b6716ef",
+          "marketingVersion": "1.4.3 (Reddit 2026.48.0)",
+          "date": "2026-12-07",
+          "localizedDescription": "RedditFilter 1.4.3, built for Reddit 2026.48.0.\n\nNew in 1.4.3\n\n• Keep classic comment viewer: Reddit is testing a vertical feed of posts in full screen, where swiping up shows the next post. If Reddit moves your account to it, this keeps the classic viewer, where swiping up opens the comments and swiping sideways shows the next post. If your account has the classic viewer now, you won't see a change. It's on the Swipe gestures page and off by default. Close and reopen Reddit after changing it. By Vinceundco (#2).\n• Settings are tidier: what each switch does is now behind an ⓘ button next to it, instead of long notes under each group.\n• Games tab: turn it off to hide the Games tab Reddit adds to the tab bar. It's on the Appearance page, where Refresh button has moved too. Restart Reddit after changing it.\n• Backups include the new switches.\n\nFixes\n\n• Favourite followed users: the star next to a followed user in the side menu works again. Reddit's servers turn it down, so Reddit said \"Sorry, can't reach Reddit\", in the official app too. RedditFilter now makes the change through Reddit's older favourites request. This is always on.",
+          "downloadURL": "https://github.com/and101/RedditFilter/releases/download/v2026.48.0-1.4.3/RedditFilter_2026.48.0-1.4.3.ipa",
+          "size": 148839352,
+          "sha256": "7a7438f8614a14fe4429ac568913aea8a6c3131cb0961d2fc47dd0f491cbf6b1",
           "minOSVersion": "16.0"
         }
       ],
