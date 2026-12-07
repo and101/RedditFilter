@@ -587,8 +587,8 @@ static NSArray<NSNumber *> *RFSections(id settings) {
 // Toggle tags are indexes into the single table, independent of section positions.
 static NSArray<NSNumber *> *RFTags(RFSection section) {
   switch (section) {
-    case RFSectionFilters: return @[@(RFPromoted), @(RFRecommended), @(RFNSFW), @(RFVideos), @(RFExtraCards), @(RFRefreshPill), @(RFGamesTab)];
-    case RFSectionAppearance: return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo)]; // then Article links
+    case RFSectionFilters: return @[@(RFPromoted), @(RFRecommended), @(RFNSFW), @(RFVideos), @(RFExtraCards)];
+    case RFSectionAppearance: return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab)]; // then Article links
     case RFSectionSwipe: return @[@(RFSwipe), @(RFLeft), @(RFRight), @(RFTap)];
     case RFSectionCollapse: return @[@(RFAutoMod)];
     case RFSectionFeed: return @[@(RFKeepFeed), @(RFRestoreScreens)];
@@ -1308,7 +1308,7 @@ static void RFKeepTableInSheet(UITableView *table) {
         icon = @"rpl3/filter"; symbol = @"line.3.horizontal.decrease.circle";
         break;
       }
-      case RFPageAppearance: subtitle = @"Awards, scores, colours and links"; icon = @"rpl3/award"; symbol = @"paintpalette"; break;
+      case RFPageAppearance: subtitle = @"Awards, scores, colours and more"; icon = @"rpl3/award"; symbol = @"paintpalette"; break;
       case RFPageCollapse: return RFSwipeCell(tableView);
       case RFPageRedgifs: subtitle = [NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterRedgifsDirect] ? @"Direct play on" : @"Direct play off"; icon = @"rpl3/play"; symbol = @"play.rectangle"; break;
       case RFPageBackup: subtitle = @"Export or import your settings"; icon = @"rpl3/download"; symbol = @"arrow.up.arrow.down"; break;
