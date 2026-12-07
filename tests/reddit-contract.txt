@@ -1,6 +1,7 @@
 # What RedditFilter relies on inside the Reddit app. tests/check-ipa.sh fails if a [required] name
 # is missing from a new Reddit build. # Side menu sections hidden (SideMenuSections.x)
 CommunityDrawerViewSection
+CommunityDrawer_Rendering_Internal
 gamesOnReddit
 redditPro
 

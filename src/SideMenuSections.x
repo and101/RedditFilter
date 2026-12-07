@@ -4,8 +4,9 @@
 // visited", "Games on Reddit", "Resources" and "Reddit Pro".
 //
 // The side menu is a table fed by a diffable data source. Its sections are values of the Swift enum
-// CommunityDrawer.CommunityDrawerViewSection, which describe themselves as e.g.
-//   CommunityDrawer.CommunityDrawerViewSection.gamesOnReddit(isCollapsed: false)
+// CommunityDrawerViewSection, which describe themselves as e.g.
+//   CommunityDrawer_Rendering_Internal.CommunityDrawerViewSection.gamesOnReddit(isCollapsed: false)
+// (the module was CommunityDrawer before 2026.48, so it's left out when matching).
 // Every snapshot passes through the private class hooked below before it's shown, so the hidden
 // sections are deleted from it there. Other lists leave after one look at their first section.
 // Sections that can be collapsed (Resources, Reddit Pro) also get their rows in a snapshot of their
@@ -22,13 +23,21 @@
 - (void)deleteSectionsWithIdentifiers:(NSArray *)identifiers;
 @end
 
-static NSString *const kRFSideMenuSectionPrefix = @"CommunityDrawer.CommunityDrawerViewSection.";
+static NSString *const kRFSideMenuSectionType = @".CommunityDrawerViewSection.";
+
+// "gamesOnReddit" for a side menu section, nil for other lists' sections.
+static NSString *RFSideMenuSectionName(id section) {
+  NSString *description = [section description];
+  NSRange type = [description rangeOfString:kRFSideMenuSectionType];
+  if (type.location == NSNotFound || type.location > 80) return nil;
+  NSString *name = [description substringFromIndex:NSMaxRange(type)];
+  return [name componentsSeparatedByString:@"("].firstObject;
+}
 
 // The setting that hides this side menu section, or nil for other sections and other lists.
 static NSString *RFSideMenuSetting(id section) {
-  NSString *name = [section description];
-  if (![name hasPrefix:kRFSideMenuSectionPrefix]) return nil;
-  name = [[name substringFromIndex:kRFSideMenuSectionPrefix.length] componentsSeparatedByString:@"("].firstObject;
+  NSString *name = RFSideMenuSectionName(section);
+  if (!name) return nil;
   static NSDictionary<NSString *, NSString *> *settingForSection;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
@@ -53,7 +62,7 @@ static void RFRemoveHiddenSideMenuSections(id snapshot) {
       ![snapshot respondsToSelector:@selector(deleteSectionsWithIdentifiers:)])
     return;
   NSArray *sections = [snapshot sectionIdentifiers];
-  if (![[sections.firstObject description] hasPrefix:kRFSideMenuSectionPrefix]) return;
+  if (!RFSideMenuSectionName(sections.firstObject)) return;
 
   NSMutableArray *hidden = [NSMutableArray array];
   for (id section in sections)
