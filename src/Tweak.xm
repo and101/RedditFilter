@@ -59,6 +59,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
   prefs.gamesTab = [defaults boolForKey:kRedditFilterGamesTab];
   prefs.bananaCounter = [defaults boolForKey:kRedditFilterBananaCounter];
+  prefs.communitiesTab = [defaults boolForKey:kRedditFilterCommunitiesTab];
   // Hidden during a session, Reddit can save the filtered answer before the next launch.
   if (prefs.gamesTab && ![defaults boolForKey:kRFGamesTabHiddenKey]) [defaults setBool:YES forKey:kRFGamesTabHiddenKey];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
@@ -1371,6 +1372,39 @@ static void RFApplyGamesTabSwitch(BOOL hide) {
 
 %end
 
+#pragma mark - Communities tab
+
+// Reddit puts a Communities tab in the tab bar for accounts it doesn't give Reddit Answers (in neither the
+// answers_geo_allow_list nor the answers_locale_allow_list experiment). Taken out here as the tab bar gets
+// its view controllers. Reddit finds its tabs by view controller, not position, so switching to Inbox or You
+// and their badges still line up.
+static NSString *const kRFCommunitiesTabIdentifier = @"reddit_tab_bar__browse_button";
+
+static NSArray *RFTabsWithoutCommunities(NSArray *controllers) {
+  if (!globalPrefs.communitiesTab) return controllers;
+  NSIndexSet *found = [controllers indexesOfObjectsPassingTest:^BOOL(id controller, NSUInteger index, BOOL *stop) {
+    return [controller isKindOfClass:UIViewController.class] &&
+           [((UIViewController *)controller).tabBarItem.accessibilityIdentifier isEqualToString:kRFCommunitiesTabIdentifier];
+  }];
+  if (!found.count || found.count == controllers.count) return controllers;
+  NSMutableArray *kept = [controllers mutableCopy];
+  [kept removeObjectsAtIndexes:found];
+  return kept;
+}
+
+%group CommunitiesTab
+
+%hook MainTabBarController
+- (void)setViewControllers:(NSArray *)controllers {
+  %orig(RFTabsWithoutCommunities(controllers));
+}
+- (void)setViewControllers:(NSArray *)controllers animated:(BOOL)animated {
+  %orig(RFTabsWithoutCommunities(controllers), animated);
+}
+%end
+
+%end
+
 #pragma mark - Swift model and UI hooks
 
 %group SwiftClasses
@@ -1459,6 +1493,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterClassicCommentViewer : @NO,
     kRedditFilterGamesTab : @NO,
     kRedditFilterBananaCounter : @NO,
+    kRedditFilterCommunitiesTab : @NO,
   }];
   RFReloadPreferences();
   RFApplyGamesTabSwitch(globalPrefs.gamesTab);
@@ -1468,4 +1503,6 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
   %init(SwiftClasses, Post = CoreClass(@"Post"), Comment = CoreClass(@"Comment"));
   Class accountSettings = objc_getClass("_TtC15AccountSettings15AccountSettings"); // AccountSettings.AccountSettings
   if (class_getInstanceMethod(accountSettings, @selector(isBananaCounterOn))) %init(BananaCounter, AccountSettings = accountSettings);
+  Class mainTabBar = objc_getClass("_TtC10MainTabBar24MainTabBarControllerImpl"); // MainTabBar.MainTabBarControllerImpl
+  if (mainTabBar) %init(CommunitiesTab, MainTabBarController = mainTabBar);
 }

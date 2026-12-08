@@ -165,6 +165,9 @@ isArchived
 _TtC15AccountSettings15AccountSettings
 isBananaCounterOn
 setIsBananaCounterOn:
+# Communities tab switch (Tweak.xm): the tab bar controller (the tab's ID, reddit_tab_bar__browse_button, is
+# put together at runtime, so it can't be checked here)
+_TtC10MainTabBar24MainTabBarControllerImpl
 
 [legacy]
 # Before Reddit 2026.46

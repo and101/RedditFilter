@@ -35,7 +35,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
-  RFGamesTab, RFBananaCounter,
+  RFGamesTab, RFCommunitiesTab, RFBananaCounter,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -109,6 +109,8 @@ static const RFToggleRow kToggleRows[] = {
     {kRedditFilterClassicCommentViewer, @"Keep classic comment viewer", @"Instead of Reddit's vertical feed",
      @"rpl3/swipeUp,rpl3/comment,icon_comment", NO},
     {kRedditFilterGamesTab, @"Games tab", @"Show the Games tab in the tab bar", @"rpl3/gameController,icon_controller", YES},
+    {kRedditFilterCommunitiesTab, @"Communities tab", @"Show the Communities tab in the tab bar",
+     @"rpl3/communities,rpl3/community,icon_community", YES},
     {kRedditFilterBananaCounter, @"Banana Counter", @"Count posts in the Dynamic Island",
      @"rpl3/banana,rpl3/banana-fill", YES},
 };
@@ -590,7 +592,7 @@ static NSArray<NSNumber *> *RFSections(id settings) {
 static NSArray<NSNumber *> *RFTags(RFSection section) {
   switch (section) {
     case RFSectionFilters: return @[@(RFPromoted), @(RFRecommended), @(RFNSFW), @(RFVideos), @(RFExtraCards)];
-    case RFSectionAppearance: return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab), @(RFBananaCounter)]; // then Article links
+    case RFSectionAppearance: return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab), @(RFCommunitiesTab), @(RFBananaCounter)]; // then Article links
     case RFSectionSwipe: return @[@(RFSwipe), @(RFLeft), @(RFRight), @(RFTap)];
     case RFSectionCollapse: return @[@(RFAutoMod)];
     case RFSectionFeed: return @[@(RFKeepFeed), @(RFRestoreScreens)];
@@ -897,6 +899,9 @@ static NSString *RFInfoText(NSInteger tag) {
     case RFGamesTab:
       return @"Reddit adds a Games tab to the tab bar for some accounts. Turn this off to hide it. Restart Reddit "
              @"after changing it.";
+    case RFCommunitiesTab:
+      return @"Reddit adds a Communities tab to the tab bar for some accounts. Turn this off to hide it. Your "
+             @"communities are still in the menu at the top left of Home. Restart Reddit after changing it.";
     case RFBananaCounter:
       return @"Reddit's \"Banana Counter\" shows how many posts you've viewed on the Lock Screen and in the "
              @"Dynamic Island. Turn this off to stop it. This also turns it off in Reddit's own settings, and one "

@@ -28,6 +28,7 @@ typedef struct {
   BOOL classicCommentViewer; // the full-screen media viewer from before the vertical post feed
   BOOL gamesTab; // hide the Games tab: the account is told it isn't eligible for it
   BOOL bananaCounter; // stop the Banana Counter Live Activity: Reddit is told it's turned off (not a filter)
+  BOOL communitiesTab; // hide the Communities tab: taken out of the tab bar (not a filter)
 } RFPrefs;
 
 #ifdef __cplusplus
