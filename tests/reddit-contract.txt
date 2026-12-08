@@ -161,6 +161,10 @@ LiveCommentsByIdsQuery
 # ...and a post its author deleted, made whole on its own page from a live post of its community
 outboundLink
 isArchived
+# Banana Counter switch (Tweak.xm): Reddit's own setting for the Live Activity
+_TtC15AccountSettings15AccountSettings
+isBananaCounterOn
+setIsBananaCounterOn:
 
 [legacy]
 # Before Reddit 2026.46

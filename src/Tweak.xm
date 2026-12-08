@@ -58,6 +58,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.followingSort = [defaults boolForKey:kRedditFilterFollowingSort];
   prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
   prefs.gamesTab = [defaults boolForKey:kRedditFilterGamesTab];
+  prefs.bananaCounter = [defaults boolForKey:kRedditFilterBananaCounter];
   // Hidden during a session, Reddit can save the filtered answer before the next launch.
   if (prefs.gamesTab && ![defaults boolForKey:kRFGamesTabHiddenKey]) [defaults setBool:YES forKey:kRFGamesTabHiddenKey];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
@@ -1339,6 +1340,37 @@ static void RFApplyGamesTabSwitch(BOOL hide) {
   else [defaults removeObjectForKey:kRFGamesTabHiddenKey];
 }
 
+#pragma mark - Banana Counter
+
+// Reddit's Banana Counter is a Live Activity that counts the posts you view, shown on the Lock Screen and in
+// the Dynamic Island. Reddit turns it on from its own settings (bananaCounterEnabled in AccountSettings-<name>)
+// and checks it only through this getter, together with the system Live Activities switch. Answering no stops
+// a new one starting, but Reddit only ends one already showing when its own switch is turned off, so that is
+// turned off too, once.
+@interface NSObject (RFBananaCounter)
+- (void)setIsBananaCounterOn:(BOOL)on;
+@end
+
+%group BananaCounter
+
+%hook AccountSettings
+- (BOOL)isBananaCounterOn {
+  BOOL on = %orig;
+  if (!on || !globalPrefs.bananaCounter) return on;
+  static BOOL turningOff;
+  if (!turningOff && [self respondsToSelector:@selector(setIsBananaCounterOn:)]) {
+    turningOff = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [self setIsBananaCounterOn:NO];
+      turningOff = NO;
+    });
+  }
+  return NO;
+}
+%end
+
+%end
+
 #pragma mark - Swift model and UI hooks
 
 %group SwiftClasses
@@ -1426,6 +1458,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterBlockTrackers : @NO,
     kRedditFilterClassicCommentViewer : @NO,
     kRedditFilterGamesTab : @NO,
+    kRedditFilterBananaCounter : @NO,
   }];
   RFReloadPreferences();
   RFApplyGamesTabSwitch(globalPrefs.gamesTab);
@@ -1433,4 +1466,6 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
 
   %init;
   %init(SwiftClasses, Post = CoreClass(@"Post"), Comment = CoreClass(@"Comment"));
+  Class accountSettings = objc_getClass("_TtC15AccountSettings15AccountSettings"); // AccountSettings.AccountSettings
+  if (class_getInstanceMethod(accountSettings, @selector(isBananaCounterOn))) %init(BananaCounter, AccountSettings = accountSettings);
 }
