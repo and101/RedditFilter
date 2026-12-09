@@ -19,6 +19,14 @@ void RFFetchRedgifsVideos(NSArray<NSString *> *ids, BOOL hd,
 // heard from the network, so a caller preferring HD falls back to SD rather than using extra data.
 BOOL RFRedgifsOnWiFi(void);
 
+// Fetches the temporary RedGIFs token ahead of time, so the first page with RedGIFs videos only waits
+// for the lookups themselves. Does nothing while there's a token or one is being fetched.
+void RFRedgifsWarmUp(void);
+
+// Tells the full-screen viewer that RedGIFs' own files are videos with sound (RedgifsViewer.x).
+void RFSetRedgifsViewerSound(BOOL on);
+BOOL RFRedgifsViewerSound(void);
+
 #ifdef __cplusplus
 }
 #endif
