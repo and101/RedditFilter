@@ -3,6 +3,7 @@
 #import "PreferenceKeys.h"
 #import "RFBackup.h"
 #import "RFStats.h"
+#import "Redgifs.h"
 
 static void Check(BOOL condition, NSString *message) {
   if (!condition) {
@@ -220,6 +221,21 @@ int main(void) {
     Check(RFBackupApply(trackerSummary, defaults, &error) &&
               [RFStatsSnapshot()[kRFStatsCounts][RFStatTrackers] integerValue] == 2,
           @"restore blocked trackers");
+
+    // Today's RedGIFs counts aren't backed up, and go when an import turns counting off.
+    NSDictionary *countsToday = @{@"day" : RFStatsDayKey([NSDate date]), @"played" : @1};
+    [defaults setObject:countsToday forKey:kRFRedgifsTodayKey];
+    Check(JSONObject(RFBackupExport(defaults))[@"settings"][kRFRedgifsTodayKey] == nil, @"RedGIFs counts aren't backed up");
+    NSDictionary *countingOn = @{@"format" : @"RedditFilterSettings", @"version" : @1,
+                                 @"settings" : @{kRedditFilterRedgifsStats : @YES}};
+    Check(RFBackupApply(RFBackupParse(JSONData(countingOn), &error), defaults, &error) &&
+              [defaults dictionaryForKey:kRFRedgifsTodayKey] != nil,
+          @"keep RedGIFs counts when the import leaves counting on");
+    NSDictionary *countingOff = @{@"format" : @"RedditFilterSettings", @"version" : @1,
+                                  @"settings" : @{kRedditFilterRedgifsStats : @NO}};
+    Check(RFBackupApply(RFBackupParse(JSONData(countingOff), &error), defaults, &error) &&
+              [defaults objectForKey:kRFRedgifsTodayKey] == nil,
+          @"forget RedGIFs counts when the import turns counting off");
 
     [defaults removePersistentDomainForName:suite];
     NSLog(@"RFBackupTests passed");

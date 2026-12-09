@@ -5,6 +5,7 @@
 
 #import "RFBackup.h"
 #import "PreferenceKeys.h"
+#import "Redgifs.h"
 #import "RFStats.h"
 #import <math.h>
 
@@ -296,6 +297,9 @@ BOOL RFBackupApply(RFBackupSummary *summary, NSUserDefaults *defaults, NSError *
     else [defaults setBool:summary.settings[key].boolValue forKey:key];
   }
   if (summary.hasKeywords) [defaults setObject:summary.keywords forKey:kRedditFilterKeywords];
+
+  // Counting may have been turned off by the import: forget today's RedGIFs counts, as the switch does.
+  if (![defaults boolForKey:kRedditFilterRedgifsStats]) [defaults removeObjectForKey:kRFRedgifsTodayKey];
 
   // Swiping needs a side, just as when the switches are changed by hand.
   if (![defaults boolForKey:kRedditFilterSwipeLeftToCollapse] &&

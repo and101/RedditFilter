@@ -32,6 +32,9 @@ typedef struct {
 } RFRedgifsCounts;
 RFRedgifsCounts RFRedgifsToday(void);
 
+// Where today's counts are saved (not a setting, so not in PreferenceKeys.h or backups).
+#define kRFRedgifsTodayKey @"kRedditFilterRedgifsToday"
+
 // Forgets today's counts (when "Count videos" is turned off).
 void RFRedgifsClearToday(void);
 

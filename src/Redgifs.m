@@ -101,7 +101,7 @@ void RFRedgifsWarmUp(void) {
 #pragma mark - Today's counts
 
 NSString *const RFRedgifsTodayDidChangeNotification = @"RFRedgifsTodayDidChangeNotification";
-static NSString *const kRFRedgifsTodayKey = @"kRedditFilterRedgifsToday"; // {day, played, silent, failed}
+// kRFRedgifsTodayKey (Redgifs.h) holds {day, played, silent, failed}.
 static NSString *const kRFRedgifsOutcomes[] = {@"played", @"silent", @"failed"};
 typedef NS_ENUM(NSInteger, RFRedgifsOutcome) { RFRedgifsPlayed, RFRedgifsSilent, RFRedgifsFailed };
 
@@ -141,10 +141,11 @@ void RFRedgifsClearToday(void) {
 }
 
 static void RFRedgifsRecord(NSDictionary<NSString *, NSNumber *> *outcomes) {
-  if (![NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterRedgifsStats]) return;
   NSMutableSet<NSString *> *counted;
   BOOL changed = NO;
   @synchronized(RFRedgifsTodayLock()) {
+    // Checked under the lock, so a lookup finishing as counting is turned off can't write after the clear.
+    if (![NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterRedgifsStats]) return;
     if (!gRFRedgifsCounted) gRFRedgifsCounted = [NSMutableSet set];
     counted = gRFRedgifsCounted;
     NSMutableDictionary *today = [RFRedgifsSavedToday() mutableCopy];
