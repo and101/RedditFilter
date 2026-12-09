@@ -118,7 +118,7 @@ static const RFToggleRow kToggleRows[] = {
     {kRedditFilterSideMenuGames, @"Games on Reddit", @"Show it in the side menu", @"rpl3/gameController,icon_controller", YES},
     {kRedditFilterSideMenuResources, @"Resources", @"Show it in the side menu", @"rpl3/openBook", YES},
     {kRedditFilterSideMenuRedditPro, @"Reddit Pro", @"Show it in the side menu", @"rpl3/pieChart", YES},
-    {kRedditFilterSideMenuRecent, @"Recently visited", @"Show it in the side menu", @"rpl3/history,rpl3/recent", YES},
+    {kRedditFilterSideMenuRecent, @"Recently visited", @"Show it in the side menu", @"rpl3/clock", YES},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;

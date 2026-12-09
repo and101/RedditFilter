@@ -8,11 +8,12 @@
 //   CommunityDrawer_Rendering_Internal.CommunityDrawerViewSection.gamesOnReddit(isCollapsed: false)
 // (the module was CommunityDrawer before 2026.48, so it's left out when matching).
 // Every snapshot passes through the private class hooked below before it's shown, so the hidden
-// sections are deleted from it there. Other lists leave after one look at their first section.
+// sections are deleted from it there. Other lists are told apart by their first section, once each.
 // Sections that can be collapsed (Resources, Reddit Pro) also get their rows in a snapshot of their
 // own, which would add the section back, so those are dropped too.
 
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 #import "PreferenceKeys.h"
 
 @interface __UIDiffableDataSource : NSObject
@@ -57,12 +58,24 @@ static BOOL RFSideMenuSectionHidden(id section) {
   return setting && [NSUserDefaults.standardUserDefaults boolForKey:setting];
 }
 
-static void RFRemoveHiddenSideMenuSections(id snapshot) {
+// Whether a data source feeds the side menu: @YES or @NO once one of its snapshots had a section, so
+// other lists aren't looked at again; nil before that.
+static char kRFSideMenuSourceKey;
+
+static NSNumber *RFIsSideMenuSource(id dataSource, NSArray *sections) {
+  NSNumber *known = objc_getAssociatedObject(dataSource, &kRFSideMenuSourceKey);
+  if (known || !sections.count) return known;
+  known = @(RFSideMenuSectionName(sections.firstObject) != nil);
+  objc_setAssociatedObject(dataSource, &kRFSideMenuSourceKey, known, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  return known;
+}
+
+static void RFRemoveHiddenSideMenuSections(id dataSource, id snapshot) {
   if (![snapshot respondsToSelector:@selector(sectionIdentifiers)] ||
       ![snapshot respondsToSelector:@selector(deleteSectionsWithIdentifiers:)])
     return;
   NSArray *sections = [snapshot sectionIdentifiers];
-  if (!RFSideMenuSectionName(sections.firstObject)) return;
+  if (![RFIsSideMenuSource(dataSource, sections) boolValue]) return;
 
   NSMutableArray *hidden = [NSMutableArray array];
   for (id section in sections)
@@ -72,36 +85,37 @@ static void RFRemoveHiddenSideMenuSections(id snapshot) {
 
 %hook __UIDiffableDataSource
 - (void)applyDifferencesFromSnapshot:(id)snapshot {
-  RFRemoveHiddenSideMenuSections(snapshot);
+  RFRemoveHiddenSideMenuSections(self, snapshot);
   %orig;
 }
 - (void)applyDifferencesFromSnapshot:(id)snapshot animatingDifferences:(BOOL)animated {
-  RFRemoveHiddenSideMenuSections(snapshot);
+  RFRemoveHiddenSideMenuSections(self, snapshot);
   %orig;
 }
 - (void)applyDifferencesFromSnapshot:(id)snapshot animatingDifferences:(BOOL)animated completion:(void (^)(void))completion {
-  RFRemoveHiddenSideMenuSections(snapshot);
+  RFRemoveHiddenSideMenuSections(self, snapshot);
   %orig;
 }
 - (void)applyDifferencesFromSnapshot:(id)snapshot completion:(void (^)(void))completion {
-  RFRemoveHiddenSideMenuSections(snapshot);
+  RFRemoveHiddenSideMenuSections(self, snapshot);
   %orig;
 }
 - (void)reloadFromSnapshot:(id)snapshot {
-  RFRemoveHiddenSideMenuSections(snapshot);
+  RFRemoveHiddenSideMenuSections(self, snapshot);
   %orig;
 }
 - (void)reloadFromSnapshot:(id)snapshot completion:(void (^)(void))completion {
-  RFRemoveHiddenSideMenuSections(snapshot);
+  RFRemoveHiddenSideMenuSections(self, snapshot);
   %orig;
 }
 - (void)applySnapshot:(id)snapshot {
-  RFRemoveHiddenSideMenuSections(snapshot);
+  RFRemoveHiddenSideMenuSections(self, snapshot);
   %orig;
 }
 // A collapsible section's own rows: applying them would add the section back.
 - (void)applySnapshot:(id)sectionSnapshot toSection:(id)section animatingDifferences:(BOOL)animated completion:(void (^)(void))completion {
-  if (!RFSideMenuSectionHidden(section)) {
+  NSNumber *sideMenu = RFIsSideMenuSource(self, nil);
+  if ((sideMenu && !sideMenu.boolValue) || !RFSideMenuSectionHidden(section)) {
     %orig;
     return;
   }

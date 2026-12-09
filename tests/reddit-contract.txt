@@ -1,11 +1,5 @@
 # What RedditFilter relies on inside the Reddit app. tests/check-ipa.sh fails if a [required] name
-# is missing from a new Reddit build. # Side menu sections hidden (SideMenuSections.x)
-CommunityDrawerViewSection
-CommunityDrawer_Rendering_Internal
-gamesOnReddit
-redditPro
-
-[legacy] names are only used by older builds and are just reported.
+# is missing from a new Reddit build. [legacy] names are only used by older builds and are just reported.
 
 [required]
 # GraphQL operations
@@ -177,6 +171,11 @@ setIsBananaCounterOn:
 _TtC10MainTabBar24MainTabBarControllerImpl
 # Translations off (Tweak.xm): the header that asks for machine-translated posts and comments
 X-Reddit-Translations
+# Side menu sections hidden (SideMenuSections.x): the sections' type (matched whatever module it's in) and
+# two of its cases
+CommunityDrawerViewSection
+gamesOnReddit
+redditPro
 
 [legacy]
 # Before Reddit 2026.46
