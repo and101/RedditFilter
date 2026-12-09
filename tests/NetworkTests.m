@@ -139,7 +139,16 @@ static NSArray *(^gRoute)(NSString *operation, NSDictionary *body, NSURL *url);
     bodyData = read;
   }
   NSDictionary *body = bodyData.length ? [NSJSONSerialization JSONObjectWithData:bodyData options:0 error:NULL] : nil;
-  NSArray *reply = gRoute([self.request valueForHTTPHeaderField:@"X-APOLLO-OPERATION-NAME"], body, self.request.URL);
+  NSArray *(^route)(NSString *, NSDictionary *, NSURL *) = gRoute;
+  NSArray *reply = route ? route([self.request valueForHTTPHeaderField:@"X-APOLLO-OPERATION-NAME"], body, self.request.URL) : nil;
+  // A request made before a test sets its route (such as the RedGIFs token fetched ahead of time)
+  // fails like an unreachable server.
+  if (reply.count < 3) {
+    [self.client URLProtocol:self didFailWithError:[NSError errorWithDomain:NSURLErrorDomain
+                                                                       code:NSURLErrorCannotConnectToHost
+                                                                   userInfo:nil]];
+    return;
+  }
   NSData *data = [NSJSONSerialization dataWithJSONObject:reply[2] options:0 error:NULL];
   NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL
                                                             statusCode:[reply[0] integerValue]
