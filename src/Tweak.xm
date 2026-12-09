@@ -1497,6 +1497,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterRedgifsDirect : @NO,
     kRedditFilterRedgifsHD : @NO,
     kRedditFilterRedgifsHDWiFiOnly : @YES,
+    kRedditFilterRedgifsStats : @NO,
     kRedditFilterColoredComments : @NO,
     kRedditFilterColoredCommentsApollo : @NO,
     kRedditFilterHideLinkPanel : @NO,

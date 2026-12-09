@@ -5,6 +5,8 @@
 // so a new one is fetched when it's rejected, e.g. after switching networks.
 
 #import "Redgifs.h"
+#import "PreferenceKeys.h"
+#import "RFStats.h"
 #import <Network/Network.h>
 #import <stdatomic.h>
 
@@ -96,6 +98,78 @@ void RFRedgifsWarmUp(void) {
   RFWithToken(nil, ^(NSString *token){});
 }
 
+#pragma mark - Today's counts
+
+NSString *const RFRedgifsTodayDidChangeNotification = @"RFRedgifsTodayDidChangeNotification";
+static NSString *const kRFRedgifsTodayKey = @"kRedditFilterRedgifsToday"; // {day, played, silent, failed}
+static NSString *const kRFRedgifsOutcomes[] = {@"played", @"silent", @"failed"};
+typedef NS_ENUM(NSInteger, RFRedgifsOutcome) { RFRedgifsPlayed, RFRedgifsSilent, RFRedgifsFailed };
+
+static NSObject *RFRedgifsTodayLock(void) {
+  static NSObject *lock;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ lock = [NSObject new]; });
+  return lock;
+}
+
+// The saved counts if they're from today. Call with the lock held.
+static NSDictionary *RFRedgifsSavedToday(void) {
+  NSDictionary *saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:kRFRedgifsTodayKey];
+  return [saved[@"day"] isEqual:RFStatsDayKey(NSDate.date)] ? saved : nil;
+}
+
+RFRedgifsCounts RFRedgifsToday(void) {
+  NSDictionary *saved;
+  @synchronized(RFRedgifsTodayLock()) {
+    saved = RFRedgifsSavedToday();
+  }
+  RFRedgifsCounts counts = {0, 0, 0};
+  counts.played = [saved[kRFRedgifsOutcomes[RFRedgifsPlayed]] integerValue];
+  counts.silent = [saved[kRFRedgifsOutcomes[RFRedgifsSilent]] integerValue];
+  counts.failed = [saved[kRFRedgifsOutcomes[RFRedgifsFailed]] integerValue];
+  return counts;
+}
+
+// Counts each video once per launch for each outcome, so a page loaded again doesn't add it twice.
+static NSMutableSet<NSString *> *gRFRedgifsCounted; // "<outcome> <id>" counted since launch, or since the day began
+
+void RFRedgifsClearToday(void) {
+  @synchronized(RFRedgifsTodayLock()) {
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:kRFRedgifsTodayKey];
+    [gRFRedgifsCounted removeAllObjects];
+  }
+}
+
+static void RFRedgifsRecord(NSDictionary<NSString *, NSNumber *> *outcomes) {
+  if (![NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterRedgifsStats]) return;
+  NSMutableSet<NSString *> *counted;
+  BOOL changed = NO;
+  @synchronized(RFRedgifsTodayLock()) {
+    if (!gRFRedgifsCounted) gRFRedgifsCounted = [NSMutableSet set];
+    counted = gRFRedgifsCounted;
+    NSMutableDictionary *today = [RFRedgifsSavedToday() mutableCopy];
+    if (!today) {
+      today = [@{@"day" : RFStatsDayKey(NSDate.date)} mutableCopy];
+      [counted removeAllObjects]; // a new day starts from zero
+    }
+    for (NSString *identifier in outcomes) {
+      NSString *outcome = kRFRedgifsOutcomes[outcomes[identifier].integerValue];
+      if (![counted containsObject:[outcome stringByAppendingFormat:@" %@", identifier]]) {
+        [counted addObject:[outcome stringByAppendingFormat:@" %@", identifier]];
+        today[outcome] = @([today[outcome] integerValue] + 1);
+        changed = YES;
+      }
+    }
+    if (changed) [NSUserDefaults.standardUserDefaults setObject:today forKey:kRFRedgifsTodayKey];
+  }
+  if (changed)
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [NSNotificationCenter.defaultCenter postNotificationName:RFRedgifsTodayDidChangeNotification object:nil];
+    });
+}
+
+#pragma mark - Lookups
+
 // Calls completion with the video URLs, NSNull if it has no sound, or nil if the lookup failed.
 // Retries once with a new token if the current one is rejected.
 static void RFLookUp(NSString *identifier, NSString *rejected, void (^completion)(id result)) {
@@ -146,36 +220,42 @@ static NSString *RFRedgifsURL(NSDictionary *variants, BOOL hd) {
 void RFFetchRedgifsVideos(NSArray<NSString *> *ids, BOOL hd,
                           void (^completion)(NSDictionary<NSString *, NSString *> *videoURLs)) {
   NSMutableDictionary *found = [NSMutableDictionary dictionary];
+  NSMutableSet *silent = [NSMutableSet set]; // RedGIFs says they have no sound
   __block BOOL finished = NO;
   void (^finish)(void) = ^{
     NSDictionary *result;
+    NSMutableDictionary<NSString *, NSNumber *> *outcomes = [NSMutableDictionary dictionary];
     @synchronized(found) {
       if (finished) return;
       finished = YES;
       result = [found copy];
+      // Anything neither found nor known to be silent by now plays from Reddit's silent copy.
+      for (NSString *identifier in ids)
+        outcomes[identifier] = @(found[identifier] ? RFRedgifsPlayed
+                                 : [silent containsObject:identifier] ? RFRedgifsSilent
+                                                                      : RFRedgifsFailed);
     }
+    RFRedgifsRecord(outcomes);
     completion(result);
   };
   dispatch_group_t group = dispatch_group_create();
   for (NSString *identifier in ids) {
     id cached = [RFRedgifsCache() objectForKey:identifier];
     if (cached) {
-      if ([cached isKindOfClass:NSDictionary.class]) {
-        NSString *url = RFRedgifsURL(cached, hd);
-        @synchronized(found) { // an earlier lookup may already be finishing
-          if (url) found[identifier] = url;
-        }
+      @synchronized(found) { // an earlier lookup may already be finishing
+        NSString *url = [cached isKindOfClass:NSDictionary.class] ? RFRedgifsURL(cached, hd) : nil;
+        if (url) found[identifier] = url;
+        if (cached == NSNull.null) [silent addObject:identifier];
       }
       continue;
     }
     dispatch_group_enter(group);
     RFLookUp(identifier, nil, ^(id result) {
       if (result) [RFRedgifsCache() setObject:result forKey:identifier]; // failures are tried again next time
-      if ([result isKindOfClass:NSDictionary.class]) {
-        NSString *url = RFRedgifsURL(result, hd);
-        @synchronized(found) {
-          if (url) found[identifier] = url;
-        }
+      @synchronized(found) {
+        NSString *url = [result isKindOfClass:NSDictionary.class] ? RFRedgifsURL(result, hd) : nil;
+        if (url) found[identifier] = url;
+        if (result == NSNull.null) [silent addObject:identifier];
       }
       dispatch_group_leave(group);
     });

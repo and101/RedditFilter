@@ -442,6 +442,34 @@ int main(void) {
     NSDictionary *retried = FetchRedgifs(@[ @"empty" ], NO);
     Check(lookups == 2 && [retried[@"empty"] isEqual:sdOnly], @"Look up again after a response without a usable file");
 
+    // Today's counts for the RedGIFs page: only with "Count videos" on, and each video once per launch.
+    gRoute = ^NSArray *(NSString *operation, NSDictionary *body, NSURL *url) {
+      if ([url.path hasSuffix:@"/auth/temporary"]) return @[ @200, @0.01, @{@"token" : @"t"} ];
+      NSString *identifier = url.path.lastPathComponent;
+      if ([identifier isEqual:@"countdown"]) return @[ @500, @0.01, @{} ];
+      BOOL loud = [identifier isEqual:@"countloud"];
+      return @[ @200, @0.01, @{@"gif" : @{@"hasAudio" : @(loud), @"urls" : @{@"sd" : sdOnly}}} ];
+    };
+    NSArray *countIds = @[ @"countloud", @"countquiet", @"countdown" ];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setBool:NO forKey:kRedditFilterRedgifsStats];
+    RFRedgifsClearToday();
+    FetchRedgifs(countIds, NO);
+    RFRedgifsCounts none = RFRedgifsToday();
+    Check(none.played == 0 && none.silent == 0 && none.failed == 0, @"Count nothing while Count videos is off");
+    [defaults setBool:YES forKey:kRedditFilterRedgifsStats];
+    FetchRedgifs(countIds, NO);
+    RFRedgifsCounts counted = RFRedgifsToday();
+    Check(counted.played == 1 && counted.silent == 1 && counted.failed == 1,
+          @"Count played, silent and unanswered RedGIFs videos");
+    FetchRedgifs(countIds, NO); // the same page again, now from the cache (the failure is asked again)
+    RFRedgifsCounts again = RFRedgifsToday();
+    Check(again.played == 1 && again.silent == 1 && again.failed == 1, @"Count each video once per launch");
+    RFRedgifsClearToday();
+    RFRedgifsCounts cleared = RFRedgifsToday();
+    Check(cleared.played == 0 && cleared.failed == 0, @"Forget today's counts when counting is turned off");
+    [defaults setBool:NO forKey:kRedditFilterRedgifsStats];
+
     // Full post text
     SetPrefs(@[ @"tesla" ], NO);
     __block NSTimeInterval detailsDelay = 0.1;

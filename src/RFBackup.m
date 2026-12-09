@@ -40,6 +40,7 @@ static NSString *const kRFBackupSettingKeys[] = {
     kRedditFilterRedgifsDirect,
     kRedditFilterRedgifsHD,
     kRedditFilterRedgifsHDWiFiOnly,
+    kRedditFilterRedgifsStats,
     kRedditFilterColoredComments,
     kRedditFilterColoredCommentsApollo,
     kRedditFilterHideLinkPanel,

@@ -23,6 +23,21 @@ BOOL RFRedgifsOnWiFi(void);
 // for the lookups themselves. Does nothing while there's a token or one is being fetched.
 void RFRedgifsWarmUp(void);
 
+// Today's RedGIFs videos, for the RedGIFs settings page: how many played from RedGIFs, how many have no
+// sound on RedGIFs (Reddit's copy is kept), and how many RedGIFs didn't answer in time for (Reddit's
+// silent copy played). Each video counts once per launch for each of these. Only counted while "Count
+// videos" is on, and kept on the device only, for the current day.
+typedef struct {
+  NSInteger played, silent, failed;
+} RFRedgifsCounts;
+RFRedgifsCounts RFRedgifsToday(void);
+
+// Forgets today's counts (when "Count videos" is turned off).
+void RFRedgifsClearToday(void);
+
+// Posted on the main queue when today's counts change.
+extern NSString *const RFRedgifsTodayDidChangeNotification;
+
 #ifdef __cplusplus
 }
 #endif

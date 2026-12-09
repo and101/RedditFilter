@@ -36,6 +36,7 @@
 #define kRedditFilterRedgifsDirect @"kRedditFilterRedgifsDirect"
 #define kRedditFilterRedgifsHD @"kRedditFilterRedgifsHD"
 #define kRedditFilterRedgifsHDWiFiOnly @"kRedditFilterRedgifsHDWiFiOnly"
+#define kRedditFilterRedgifsStats @"kRedditFilterRedgifsStats" // count today's RedGIFs videos for the RedGIFs page
 #define kRedditFilterColoredComments @"kRedditFilterColoredComments"
 #define kRedditFilterColoredCommentsApollo @"kRedditFilterColoredCommentsApollo"
 #define kRedditFilterHideLinkPanel @"kRedditFilterHideLinkPanel"
