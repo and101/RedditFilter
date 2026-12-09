@@ -23,9 +23,9 @@ BOOL RFRedgifsOnWiFi(void);
 // for the lookups themselves. Does nothing while there's a token or one is being fetched.
 void RFRedgifsWarmUp(void);
 
-// Today's RedGIFs videos, for the RedGIFs settings page: how many played from RedGIFs, how many have no
-// sound on RedGIFs (Reddit's copy is kept), and how many RedGIFs didn't answer in time for (Reddit's
-// silent copy played). Each video counts once per launch for each of these. Only counted while "Count
+// Today's RedGIFs videos, for the RedGIFs settings page: how many were swapped to RedGIFs' file as pages
+// loaded (seen or not), how many have no sound on RedGIFs (Reddit's copy is kept), and how many RedGIFs
+// didn't answer in time for (Reddit's silent copy played). Each video counts once per launch for each of these. Only counted while "Count
 // videos" is on, and kept on the device only, for the current day.
 typedef struct {
   NSInteger played, silent, failed;

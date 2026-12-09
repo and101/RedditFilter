@@ -120,7 +120,7 @@ static const RFToggleRow kToggleRows[] = {
     {kRedditFilterSideMenuResources, @"Resources", @"Show it in the side menu", @"rpl3/openBook", YES},
     {kRedditFilterSideMenuRedditPro, @"Reddit Pro", @"Show it in the side menu", @"rpl3/pieChart", YES},
     {kRedditFilterSideMenuRecent, @"Recently visited", @"Show it in the side menu", @"rpl3/clock", YES},
-    {kRedditFilterRedgifsStats, @"Count videos", @"Show how many played with sound today", @"rpl3/pieChart", NO,
+    {kRedditFilterRedgifsStats, @"Count videos", @"Show how many videos were switched to RedGIFs today", @"rpl3/pieChart", NO,
      kRedditFilterRedgifsDirect},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
@@ -997,9 +997,9 @@ static NSString *RFInfoText(NSInteger tag) {
       return @"Plays RedGIFs' own videos with sound, connecting your device to RedGIFs directly. If RedGIFs can't "
              @"be reached, Reddit's silent version plays.";
     case RFRedgifsCount:
-      return @"Counts today's RedGIFs videos: how many played from RedGIFs, how many have no sound there, and "
-             @"how many RedGIFs didn't answer in time for. The counts stay on your device and are cleared when you "
-             @"turn this off.";
+      return @"Counts today's RedGIFs videos: how many were swapped to RedGIFs' own file, how many have no sound "
+             @"there, and how many RedGIFs didn't answer in time for. Videos count as pages load, so ones you "
+             @"scroll past count too. The counts stay on your device and are cleared when you turn this off.";
     case RFSD:
       return @"HD plays when a video has no SD version, and videos already loaded keep their quality if your "
              @"network changes.";
@@ -1454,7 +1454,7 @@ static void RFKeepTableInSheet(UITableView *table) {
   if (section == RFSectionResetChecks) return RFDiagnosticCell(tableView, @"Reset results", nil, nil, YES);
   if (section == RFSectionRedgifsToday) {
     RFRedgifsCounts today = RFRedgifsToday();
-    NSArray<NSString *> *titles = @[ @"Played from RedGIFs", @"No sound on RedGIFs", @"RedGIFs didn't answer" ];
+    NSArray<NSString *> *titles = @[ @"Swapped to RedGIFs", @"No sound on RedGIFs", @"RedGIFs didn't answer" ];
     NSInteger counts[] = {today.played, today.silent, today.failed};
     BOOL note = indexPath.row == 2 && today.failed >= kRFRedgifsFailureNote;
     return RFCountCell(tableView, titles[indexPath.row], counts[indexPath.row], note ? UIColor.systemOrangeColor : nil);
