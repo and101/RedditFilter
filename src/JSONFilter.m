@@ -583,7 +583,9 @@ static BOOL RFFilterPostExtras(NSMutableDictionary *root, const RFContext *ctx) 
   if ((ctx->prefs.recommended || ctx->prefs.promoted) && edges) {
     NSArray *filtered = [edges filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id edge, NSDictionary *bindings) {
       NSString *type = RFString(RFValueAtPath(edge, @"node.__typename"));
-      if (ctx->prefs.recommended && [type isEqualToString:@"RelatedAnswersFeedUnit"]) {
+      // Related answers, and the related posts Reddit can show at the end of the comments.
+      if (ctx->prefs.recommended &&
+          ([type isEqualToString:@"RelatedAnswersFeedUnit"] || [type isEqualToString:@"RelatedPostsFeedUnit"])) {
         RFCount(RFStatRecommended, edge);
         return NO;
       }
