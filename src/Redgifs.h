@@ -23,10 +23,6 @@ BOOL RFRedgifsOnWiFi(void);
 // for the lookups themselves. Does nothing while there's a token or one is being fetched.
 void RFRedgifsWarmUp(void);
 
-// Tells the full-screen viewer that RedGIFs' own files are videos with sound (RedgifsViewer.x).
-void RFSetRedgifsViewerSound(BOOL on);
-BOOL RFRedgifsViewerSound(void);
-
 #ifdef __cplusplus
 }
 #endif

@@ -92,10 +92,6 @@ static void RFWithToken(NSString *rejected, void (^completion)(NSString *token))
                      }] resume];
 }
 
-static _Atomic BOOL gRFRedgifsViewerSound;
-void RFSetRedgifsViewerSound(BOOL on) { atomic_store_explicit(&gRFRedgifsViewerSound, on, memory_order_relaxed); }
-BOOL RFRedgifsViewerSound(void) { return atomic_load_explicit(&gRFRedgifsViewerSound, memory_order_relaxed); }
-
 void RFRedgifsWarmUp(void) {
   RFWithToken(nil, ^(NSString *token){});
 }

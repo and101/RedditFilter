@@ -1210,6 +1210,14 @@ static NSString *RFRedgifsId(NSString *link) {
 
 typedef void (^RFVideoSwap)(NSString *videoURL);
 
+// Points every MP4 in a post's packagedMedia (muxedMp4s by quality, playbackMp4s by size) at videoURL.
+static void RFSwapPackagedMedia(NSMutableDictionary *packaged, NSString *videoURL) {
+  NSMutableDictionary *muxed = RFMutableDict(packaged[@"muxedMp4s"]);
+  for (NSString *quality in muxed.allKeys) [RFMutableDict(muxed[quality]) setObject:videoURL forKey:@"url"];
+  for (id permutation in RFArray(RFDict(packaged[@"playbackMp4s"])[@"permutations"]))
+    [RFMutableDict(RFDict(permutation)[@"source"]) setObject:videoURL forKey:@"url"];
+}
+
 // Calls block for every video in the response that Reddit plays from its copy of a RedGIFs video,
 // with a way to point it at another file. Posts keep it in media.streaming; feed cards in card view
 // keep it in a LegacyVideoCell, with the RedGIFs link in the card's MetadataCell.
@@ -1231,6 +1239,8 @@ static void RFForEachRedgifsVideo(id object, void (^block)(NSString *identifier,
         // keeps looping; the player still offers sound because the file has an audio track.
         streaming[@"hlsUrl"] = videoURL;
         if ([streaming objectForKey:@"hasAudio"]) streaming[@"hasAudio"] = @YES;
+        // Reddit 2026.49 plays its packaged MP4s instead when the post has them, so those point at it too.
+        RFSwapPackagedMedia(RFMutableDict(media[@"packagedMedia"]), videoURL);
         // Saving the video saves the version with sound too.
         [RFMutableDict(media[@"download"]) setObject:videoURL forKey:@"url"];
       });

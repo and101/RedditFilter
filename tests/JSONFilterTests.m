@@ -601,6 +601,9 @@ int main(void) {
         @"typeHint": @"EMBED",
         @"video": @{@"url": link},
         @"download": @{@"url": @"https://packaged-media.redd.it/x/dl.mp4"},
+        @"packagedMedia": @{
+          @"muxedMp4s": @{@"high": @{@"url": @"https://packaged-media.redd.it/x/muxed-high.mp4"}, @"low": @{@"url": @"https://packaged-media.redd.it/x/muxed-low.mp4"}},
+          @"playbackMp4s": @{@"permutations": @[@{@"source": @{@"url": @"https://packaged-media.redd.it/x/m2-res_844p.mp4", @"dimensions": @{@"width": @480}}}]}},
         @"streaming": @{@"hlsUrl": @"https://v.redd.it/x/HLSPlaylist.m3u8", @"isGif": @YES, @"scrubberMediaUrl": @"https://v.redd.it/x/CMAF_96.mp4"}}};
     };
     NSDictionary *redgifsDetails = @{@"data": @{@"postsInfoByIds": @[
@@ -628,6 +631,11 @@ int main(void) {
       Check([media[@"streaming"][@"hlsUrl"] isEqual:sound] && [media[@"streaming"][@"isGif"] isEqual:@YES],
             @"Play RedGIFs' own video, still looping like a GIF");
       Check([media[@"download"][@"url"] isEqual:sound], @"Save the version with sound");
+      NSDictionary *packaged = media[@"packagedMedia"];
+      Check([packaged[@"muxedMp4s"][@"high"][@"url"] isEqual:sound] && [packaged[@"muxedMp4s"][@"low"][@"url"] isEqual:sound] &&
+                [packaged[@"playbackMp4s"][@"permutations"][0][@"source"][@"url"] isEqual:sound] &&
+                [packaged[@"playbackMp4s"][@"permutations"][0][@"source"][@"dimensions"][@"width"] isEqual:@480],
+            @"Point Reddit's packaged MP4s at RedGIFs' own video too");
       Check([media[@"streaming"][@"scrubberMediaUrl"] hasPrefix:@"https://v.redd.it"], @"Keep Reddit's scrubbing previews");
     }
     Check([swappedPosts[1][@"media"][@"streaming"][@"hlsUrl"] hasPrefix:@"https://v.redd.it"], @"Keep Reddit's version when RedGIFs had nothing");
