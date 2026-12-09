@@ -65,7 +65,7 @@ To get it, see [Install](#install).
 - **Swipe to collapse**: swipe a comment to collapse it and its replies, or swipe further to collapse the whole thread. Choose left, right or both, with optional haptics. **Tap to collapse too** keeps tap and long press, and **AutoMod** always collapses AutoMod comments.
 - **Swipe posts**: in feeds, swipe a post left to upvote it, or further to downvote it, and swipe right to save it. Swiping again removes the vote or unsaves the post. Profiles keep Reddit's own swipes. It's on the **Swipe gestures** page.
 - **Keep classic comment viewer**: keeps the full-screen viewer for pictures and videos where swiping up opens the comments and swiping sideways shows the next post. Reddit is testing a vertical feed of posts instead, and this keeps the classic viewer if Reddit moves your account to it, so you'll only see a change then. It's on the **Swipe gestures** page and off by default. Close and reopen Reddit after changing it. By [Vinceundco](https://github.com/Vinceundco).
-- **Play RedGIFs directly**: Reddit's copies of RedGIFs videos have no sound, so this plays the originals from RedGIFs instead. **Prefer SD** and **Prefer SD on mobile data** keep data use down. Your device connects to RedGIFs directly, and Reddit's silent version plays if RedGIFs can't be reached.
+- **Play RedGIFs directly**: Reddit's copies of RedGIFs videos have no sound, so this plays the originals from RedGIFs instead, in feeds, on the post page and in full screen. **Prefer SD** and **Prefer SD on mobile data** keep data use down. With **Count videos**, the RedGIFs page shows how many videos were swapped today, how many have no sound on RedGIFs, and how many RedGIFs didn't answer. Your device connects to RedGIFs directly, and Reddit's silent version plays if RedGIFs can't be reached.
 
 ### Experimental features
 
@@ -162,6 +162,6 @@ Based on original work by [level3tjg](https://github.com/level3tjg/RedditFilter)
 
 In-app Safari for article links by [dukevin](https://github.com/dukevin) ([#1](https://github.com/and101/RedditFilter/pull/1)).
 
-"Keep classic comment viewer" by [Vinceundco](https://github.com/Vinceundco) ([#2](https://github.com/and101/RedditFilter/pull/2)).
+"Keep classic comment viewer", "Translations", the side menu switches, hiding related posts and RedGIFs fixes by [Vinceundco](https://github.com/Vinceundco) ([#2](https://github.com/and101/RedditFilter/pull/2), [#5](https://github.com/and101/RedditFilter/pull/5), [#6](https://github.com/and101/RedditFilter/pull/6), [#7](https://github.com/and101/RedditFilter/pull/7), [#8](https://github.com/and101/RedditFilter/pull/8)).
 
 The sideloaded IPA includes [RedditSideloadFix](https://github.com/level3tjg/RedditSideloadFix) by level3tjg (MIT), with fixes, and [fishhook](https://github.com/facebook/fishhook) (BSD).
