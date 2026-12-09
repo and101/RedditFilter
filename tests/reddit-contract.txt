@@ -1,8 +1,5 @@
 # What RedditFilter relies on inside the Reddit app. tests/check-ipa.sh fails if a [required] name
-# is missing from a new Reddit build. # Translations off (Tweak.xm): the header that asks for machine-translated posts and comments
-X-Reddit-Translations
-
-[legacy] names are only used by older builds and are just reported.
+# is missing from a new Reddit build. [legacy] names are only used by older builds and are just reported.
 
 [required]
 # GraphQL operations
@@ -172,6 +169,8 @@ setIsBananaCounterOn:
 # Communities tab switch (Tweak.xm): the tab bar controller (the tab's ID, reddit_tab_bar__browse_button, is
 # put together at runtime, so it can't be checked here)
 _TtC10MainTabBar24MainTabBarControllerImpl
+# Translations off (Tweak.xm): the header that asks for machine-translated posts and comments
+X-Reddit-Translations
 
 [legacy]
 # Before Reddit 2026.46

@@ -581,8 +581,6 @@ static BOOL RFBrowserCanHelpWithLogin(NSInteger status, NSData *data) {
 }
 #endif
 
-// Reddit's API hosts: gql-fed, oauth, and cf.gql-fed, the Cloudflare route that the ios_graphql_uri_v2
-// experiment moves some users onto.
 // Reddit tells its servers with this header whether to machine-translate posts and comments into the
 // app's language ("enabled" or "disabled"). With Translations off, it always says "disabled".
 static NSString *const kRFTranslationsHeader = @"X-Reddit-Translations";
@@ -594,6 +592,8 @@ static NSURLRequest *RFRequestWithoutTranslations(NSURLRequest *request) {
   return changed;
 }
 
+// Reddit's API hosts: gql-fed, oauth, and cf.gql-fed, the Cloudflare route that the ios_graphql_uri_v2
+// experiment moves some users onto.
 static BOOL RFIsAPIHost(NSString *host) {
   if (![host hasSuffix:@".reddit.com"]) return NO;
   for (NSString *label in [[host substringToIndex:host.length - 11] componentsSeparatedByString:@"."])
