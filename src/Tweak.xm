@@ -1508,6 +1508,10 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterBananaCounter : @NO,
     kRedditFilterCommunitiesTab : @NO,
     kRedditFilterTranslations : @NO,
+    kRedditFilterSideMenuRecent : @NO,
+    kRedditFilterSideMenuGames : @NO,
+    kRedditFilterSideMenuResources : @NO,
+    kRedditFilterSideMenuRedditPro : @NO,
   }];
   RFReloadPreferences();
   RFApplyGamesTabSwitch(globalPrefs.gamesTab);
