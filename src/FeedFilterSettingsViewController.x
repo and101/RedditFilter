@@ -35,7 +35,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
-  RFGamesTab, RFCommunitiesTab, RFBananaCounter,
+  RFGamesTab, RFCommunitiesTab, RFBananaCounter, RFTranslations,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -113,6 +113,7 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/communities,rpl3/community,icon_community", YES},
     {kRedditFilterBananaCounter, @"Banana Counter", @"Count posts in the Dynamic Island",
      @"rpl3/banana,rpl3/banana-fill", YES},
+    {kRedditFilterTranslations, @"Translations", @"Let Reddit translate posts and comments", @"rpl3/translate", YES},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;
@@ -592,7 +593,9 @@ static NSArray<NSNumber *> *RFSections(id settings) {
 static NSArray<NSNumber *> *RFTags(RFSection section) {
   switch (section) {
     case RFSectionFilters: return @[@(RFPromoted), @(RFRecommended), @(RFNSFW), @(RFVideos), @(RFExtraCards)];
-    case RFSectionAppearance: return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab), @(RFCommunitiesTab), @(RFBananaCounter)]; // then Article links
+    case RFSectionAppearance:
+      return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab), @(RFCommunitiesTab),
+               @(RFBananaCounter), @(RFTranslations)]; // then Article links
     case RFSectionSwipe: return @[@(RFSwipe), @(RFLeft), @(RFRight), @(RFTap)];
     case RFSectionCollapse: return @[@(RFAutoMod)];
     case RFSectionFeed: return @[@(RFKeepFeed), @(RFRestoreScreens)];
@@ -906,6 +909,9 @@ static NSString *RFInfoText(NSInteger tag) {
       return @"Reddit's \"Banana Counter\" shows how many posts you've viewed on the Lock Screen and in the "
              @"Dynamic Island. Turn this off to stop it. This also turns it off in Reddit's own settings, and one "
              @"already showing goes the next time you leave Reddit.";
+    case RFTranslations:
+      return @"Reddit can show posts and comments machine-translated into your app language. Turn this off to "
+             @"always see them as they were written. Posts already loaded stay as they are until you refresh.";
     case RFStartFollowing:
       return @"Reddit opens Home on the tab you last used. This opens it on Following every time.";
     case RFFollowingSort:
@@ -966,7 +972,7 @@ static void RFConfigureToggleCell(RFSettingsCell *cell, NSInteger tag, id target
   cell.accessibilityLabel = row->title;
   RFMainLabel(cell).text = row->title;
   RFDetailLabel(cell).text = row->subtitle;
-  RFSetIcon(cell, row->icons, tag == RFDiagnostics ? @"ladybug" : nil);
+  RFSetIcon(cell, row->icons, tag == RFDiagnostics ? @"ladybug" : tag == RFTranslations ? @"character.bubble" : nil);
   RFSetToggleCellEnabled(cell, row);
   BOOL updateRow = tag == RFUpdates;
   if (updateRow && RFCheckingForUpdate(target)) RFDetailLabel(cell).text = @"Checking\u2026";

@@ -60,6 +60,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.gamesTab = [defaults boolForKey:kRedditFilterGamesTab];
   prefs.bananaCounter = [defaults boolForKey:kRedditFilterBananaCounter];
   prefs.communitiesTab = [defaults boolForKey:kRedditFilterCommunitiesTab];
+  prefs.noTranslations = [defaults boolForKey:kRedditFilterTranslations];
   // Hidden during a session, Reddit can save the filtered answer before the next launch.
   if (prefs.gamesTab && ![defaults boolForKey:kRFGamesTabHiddenKey]) [defaults setBool:YES forKey:kRFGamesTabHiddenKey];
   RFSetTrackerBlocking([defaults boolForKey:kRedditFilterBlockTrackers]);
@@ -582,6 +583,17 @@ static BOOL RFBrowserCanHelpWithLogin(NSInteger status, NSData *data) {
 
 // Reddit's API hosts: gql-fed, oauth, and cf.gql-fed, the Cloudflare route that the ios_graphql_uri_v2
 // experiment moves some users onto.
+// Reddit tells its servers with this header whether to machine-translate posts and comments into the
+// app's language ("enabled" or "disabled"). With Translations off, it always says "disabled".
+static NSString *const kRFTranslationsHeader = @"X-Reddit-Translations";
+
+static NSURLRequest *RFRequestWithoutTranslations(NSURLRequest *request) {
+  if (![[request valueForHTTPHeaderField:kRFTranslationsHeader] isEqualToString:@"enabled"]) return request;
+  NSMutableURLRequest *changed = [request mutableCopy];
+  [changed setValue:@"disabled" forHTTPHeaderField:kRFTranslationsHeader];
+  return changed;
+}
+
 static BOOL RFIsAPIHost(NSString *host) {
   if (![host hasSuffix:@".reddit.com"]) return NO;
   for (NSString *label in [[host substringToIndex:host.length - 11] componentsSeparatedByString:@"."])
@@ -663,6 +675,7 @@ static BOOL RFIsAPIHost(NSString *host) {
   os_unfair_lock_lock(&globalPrefsLock);
   RFPrefs prefs = globalPrefs;
   os_unfair_lock_unlock(&globalPrefsLock);
+  if (prefs.noTranslations && RFIsAPIHost(host)) request = RFRequestWithoutTranslations(request);
   NSString *operation = completionHandler && RFIsAPIHost(host) ? RFOperationName(request) : nil;
 
   // Sort Following: the sorts Reddit's own menu doesn't have are asked for here (FollowingSort.x).
@@ -1494,6 +1507,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterGamesTab : @NO,
     kRedditFilterBananaCounter : @NO,
     kRedditFilterCommunitiesTab : @NO,
+    kRedditFilterTranslations : @NO,
   }];
   RFReloadPreferences();
   RFApplyGamesTabSwitch(globalPrefs.gamesTab);
