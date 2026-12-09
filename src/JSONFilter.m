@@ -1055,7 +1055,7 @@ static NSDictionary *RFDefaultPostDetailsRequest(void) {
     @"body" : @{
       @"extensions" : @{
         @"persistedQuery" :
-            @{@"sha256Hash" : @"a897adf7a4f3fe354e7d9800b7f07e7d1fb9c5cd3ad5a0c854bbed361c6ec1d4", @"version" : @1}
+            @{@"sha256Hash" : @"99aca0f799e0542ab915ffb4974019fd3d3bcaea61e86c957af972e82aa35aa4", @"version" : @1}
       },
       @"operationName" : @"FeedPostDetailsByIds",
       @"variables" : variables,

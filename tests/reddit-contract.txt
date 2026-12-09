@@ -33,7 +33,7 @@ isScoreHidden
 isInitiallyCollapsed
 recommendationContext
 # Saved full-post request (JSONFilter.m)
-a897adf7a4f3fe354e7d9800b7f07e7d1fb9c5cd3ad5a0c854bbed361c6ec1d4
+99aca0f799e0542ab915ffb4974019fd3d3bcaea61e86c957af972e82aa35aa4
 # Comment thread lines (ColoredComments.x)
 _TtC21PDP_CommentSheet_Impl15VerticalDivider
 _TtC63Components_CommentTreeItem_CommentTreeItemPresentation_Internal30CommentTreeItemVerticalDivider
@@ -156,7 +156,7 @@ postsInfoByIds
 # ...and deleted comments on profiles: the comments lookup RedditFilter asks with (it has to be the app's own
 # persisted query, so its hash), and its query (the answer's field name is too short to find as text)
 LiveCommentsByIds
-293c23bcb819d5563b2108135176cd70dfd89132e606073c242d9290babcdaba
+8598329b4422ecd893598a0a2906af171e05e17b178e75127ac3ec1c1fd2b9bf
 LiveCommentsByIdsQuery
 # ...and a post its author deleted, made whole on its own page from a live post of its community
 outboundLink

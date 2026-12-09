@@ -1,4 +1,4 @@
-# Reddit 2026.48.0 (681739). Regenerate with: tests/check-ipa.sh <ipa> --update
+# Reddit 2026.49.0 (685723). Regenerate with: tests/check-ipa.sh <ipa> --update
 [hosts]
 accounts.reddit.com
 ads-api.reddit.com
@@ -92,6 +92,7 @@ ios_unused_graphql_fields
 ios_url_session_migrations
 ios_url_session_network_path_did_change_ks
 ios_url_session_waits_for_connectivity
+ios_vdr_assume_http3
 ios_video_fbp_typed_graphql_responses
 gql_error
 gql_failure_response
@@ -412,6 +413,7 @@ PostPreviewComponent postPreviewComponentFragment: post > <Post> > content
 PostPreviewComponent postPreviewComponentFragment: post > <Post> > content > markdown
 PostPreviewComponent postPreviewComponentFragment: post > <Post> > content > previewText=preview
 PostPreviewComponent postPreviewComponentFragment: post > <Post> > content > richtext
+PostPreviewComponent postPreviewComponentFragment: post > <Post> > translatedLanguage
 PostPreviewComponent postPreviewComponentFragment: post > <ProfilePost>
 PostPreviewComponent postPreviewComponentFragment: post > <ProfilePost> > ...postPreviewProfileInfoFragment
 PostPreviewComponent postPreviewComponentFragment: post > <SubredditPost>

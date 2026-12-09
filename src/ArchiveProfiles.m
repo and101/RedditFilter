@@ -634,9 +634,9 @@ NSArray<NSString *> *RFArchiveMissingProfileComments(NSArray<NSDictionary *> *ar
   return missing.array;
 }
 
-// LiveCommentsByIds, as Reddit 2026.48 knows it (tests/reddit-contract.txt checks a new build still has it).
+// LiveCommentsByIds, as Reddit 2026.49 knows it (tests/reddit-contract.txt checks a new build still has it).
 static NSString *const kRFCommentsByIdsOperation = @"LiveCommentsByIds";
-static NSString *const kRFCommentsByIdsHash = @"293c23bcb819d5563b2108135176cd70dfd89132e606073c242d9290babcdaba";
+static NSString *const kRFCommentsByIdsHash = @"8598329b4422ecd893598a0a2906af171e05e17b178e75127ac3ec1c1fd2b9bf";
 
 NSURLRequest *RFArchiveCommentsByIdsRequest(NSURLRequest *signedIn, NSArray<NSString *> *ids) {
   if (!signedIn || !ids.count) return nil;
