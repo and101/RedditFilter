@@ -253,27 +253,6 @@ static void RFDrawArchiveCommunityIcon(void) {
   });
 }
 
-// Show removed posts and comments: the icon of the "Recovered" badge on comments, a white arrow going
-// back on an orange circle, drawn once and handed over as a data: URL (so nothing is downloaded).
-static void RFDrawRecoveredBadgeIcon(void) {
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
-    format.scale = 3;
-    CGRect bounds = CGRectMake(0, 0, 16, 16);
-    UIImage *icon = [[[UIGraphicsImageRenderer alloc] initWithBounds:bounds format:format]
-        imageWithActions:^(UIGraphicsImageRendererContext *context) {
-          [[UIColor colorWithRed:0.85 green:0.23 blue:0 alpha:1] setFill];
-          [[UIBezierPath bezierPathWithOvalInRect:bounds] fill];
-          UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightBold];
-          UIImage *arrow = [[UIImage systemImageNamed:@"arrow.counterclockwise" withConfiguration:config]
-              imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
-          [arrow drawInRect:CGRectMake((16 - arrow.size.width) / 2, (16 - arrow.size.height) / 2, arrow.size.width, arrow.size.height)];
-        }];
-    RFArchiveSetBadgeIcon(RFIconDataURL(icon));
-  });
-}
-
 // Marks the requests RedditFilter makes itself. Kept on the device, never sent.
 static NSString *const kRFOwnRequest = @"RedditFilterOwnRequest";
 
@@ -766,7 +745,6 @@ static BOOL RFIsAPIHost(NSString *host) {
   if (prefs.archiveRestore && !ownRequest &&
       ([operation isEqualToString:@"PostInfoByIdComments"] || [operation isEqualToString:@"PostInfoById"] ||
        [operation isEqualToString:@"FeedPostDetailsByIds"])) {
-    RFDrawRecoveredBadgeIcon();
     NSDictionary *commentVariables = RFArchiveRequestVariables(request);
     BOOL firstCommentsPage = ![commentVariables[@"after"] isKindOfClass:NSString.class] && ![commentVariables[@"cursor"] isKindOfClass:NSString.class];
     NSURLSession *session = self;

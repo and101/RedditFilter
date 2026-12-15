@@ -325,17 +325,11 @@ int main(void) {
     NSDictionary *selfLink = wholeWith(@{@"url" : @"https://www.reddit.com/r/x/comments/del/t/", @"is_self" : @YES});
     Check([selfLink[@"isSelfPost"] isEqual:@YES] && [selfLink[@"content"][@"markdown"] isEqualToString:@"*Deleted*\n\nWords"], @"Keep a text post a text post");
 
-    // With an icon, both get the badge with an icon by the name instead.
-    RFArchiveSetBadgeIcon(@"data:image/png;base64,AAAA");
-    NSArray *iconTrees = Parse(RFArchiveRestored(data, archived))[@"data"][@"postInfoById"][@"commentForest"][@"trees"];
+    // Never Reddit's achievement badge, which the app shows as "Top Contributor" whatever its label.
     for (NSNumber *index in @[ @0, @5 ]) {
-      NSDictionary *node = iconTrees[index.integerValue][@"node"];
-      Check([node[@"authorCommunityBadge"][@"label"] isEqual:@"Recovered"] &&
-                [node[@"authorCommunityBadge"][@"image"][@"url"] isEqual:@"data:image/png;base64,AAAA"] &&
-                node[@"authorFlair"] == nil && node[@"flair"] == nil,
-            @"Give restored comments and posts the badge with an icon when there is one");
+      NSDictionary *node = trees[index.integerValue][@"node"];
+      Check(node[@"authorCommunityBadge"] == nil, @"Leave restored comments' and posts' achievement badges alone");
     }
-    RFArchiveSetBadgeIcon(nil);
 
     // Markdown to rich text
     NSArray *rich = RichBlocks(RFArchiveRichText(@"See [docs](https://e.com), r/pics and /u/name\n\n> quoted\n\n- one\n- two\n\n1. first\n\n# Head\nline one  \nline two", nil));
@@ -386,8 +380,8 @@ int main(void) {
           @"Take nothing of the live comment it's made from that belongs to that comment");
     Check([madeWhole[@"isLocked"] isEqual:@NO] && [madeWhole[@"isTranslatable"] isEqual:@NO] && [madeWhole[@"isArchived"] isEqual:@YES],
           [NSString stringWithFormat:@"Take its lock from the archive and the post's archived state from the live comment: %@", madeWhole]);
-    Check(madeWhole[@"authorCommunityBadge"] != nil && (madeWhole[@"authorCommunityBadge"] != NSNull.null || [madeWhole[@"authorFlair"][@"text"] isEqual:@"Recovered"]),
-          @"Mark it recovered");
+    Check(madeWhole[@"authorCommunityBadge"] == NSNull.null && [madeWhole[@"authorFlair"][@"text"] isEqual:@"Recovered"],
+          @"Mark it recovered with flair, without the live comment's achievement badge");
     Check([threadTrees[0][@"node"] isEqual:live] && [threadTrees[1][@"depth"] isEqual:@1] && [threadTrees[1][@"parentId"] isEqual:@"t1_live"],
           @"Leave the live comment and the thread's shape alone");
     Check(RFArchiveRestored(thread, @{@"t1_gone" : @{@"id" : @"gone", @"body" : @"[deleted]", @"created_utc" : @1796035285}}) == nil,

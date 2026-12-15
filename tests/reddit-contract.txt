@@ -141,7 +141,6 @@ authorInfo
 redditHandleInfo
 SubredditPost
 authorCommunityBadge
-AchievementBadge
 # Hidden profiles (ArchiveProfiles.m): the hidden-profile banner, the Comments tab, and the post card cells built
 UserComments
 redditorInfoByName

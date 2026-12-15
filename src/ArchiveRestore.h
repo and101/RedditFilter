@@ -68,10 +68,6 @@ NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId);
 // no author. nil when the archive couldn't be asked. Waits its turn with the other searches.
 void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray<NSString *> *names));
 
-// The icon for the "Recovered" badge on comments, as a URL (a data: URL works). Without one, comments
-// get a plain text badge instead. Set from Tweak.xm, which can draw it.
-void RFArchiveSetBadgeIcon(NSString *url);
-
 // Reddit's rich text (the JSON string its app reads) for markdown, with an italic label paragraph
 // first when label is given. Exposed for the tests.
 NSString *RFArchiveRichText(NSString *markdown, NSString *label);

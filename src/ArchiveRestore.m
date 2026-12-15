@@ -409,13 +409,6 @@ NSString *RFArchiveRichText(NSString *markdown, NSString *label) {
 
 #pragma mark - Restoring
 
-static NSObject *RFArchiveBadgeIconLock(void) {
-  static NSObject *lock;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{ lock = [NSObject new]; });
-  return lock;
-}
-
 static NSDictionary *RFArchiveContent(NSString *body, NSString *label) {
   NSString *markdown = [NSString stringWithFormat:@"*%@*\n\n%@", label, body];
   NSString *preview = [[body stringByReplacingOccurrencesOfString:@"\n" withString:@" "]
@@ -455,30 +448,6 @@ static NSDictionary *RFArchiveBadge(NSString *typename) {
       @"textColor" : @"LIGHT",
       @"type" : @"richtext",
     },
-  };
-}
-
-static NSString *gRFArchiveBadgeIcon;
-
-void RFArchiveSetBadgeIcon(NSString *url) {
-  @synchronized(RFArchiveBadgeIconLock()) {
-    gRFArchiveBadgeIcon = [url copy];
-  }
-}
-
-// The "Recovered" badge in the place of Reddit's achievement badges ("Top 1% Commenter"), as a tag with
-// an icon by the commenter's name. nil without an icon: one without makes the app drop the comments.
-static NSDictionary *RFArchiveAchievementBadge(void) {
-  NSString *icon;
-  @synchronized(RFArchiveBadgeIconLock()) {
-    icon = gRFArchiveBadgeIcon;
-  }
-  if (!icon.length) return nil;
-  return @{
-    @"__typename" : @"AchievementBadge",
-    @"accessibilityLabel" : @"Recovered from an archive",
-    @"image" : @{@"__typename" : @"MediaSource", @"url" : icon},
-    @"label" : @"Recovered",
   };
 }
 
@@ -574,8 +543,8 @@ static NSDictionary *RFArchiveDeletedPostComment(NSDictionary *post, NSDictionar
   [comment addEntriesFromDictionary:@{
     @"__typename" : @"Comment",
     @"annotations" : @{@"__typename" : @"CommentAnnotations", @"references" : @[], @"richtext" : content[@"richtext"]},
-    @"authorCommunityBadge" : RFArchiveAchievementBadge() ?: (id)NSNull.null,
-    @"authorFlair" : RFArchiveAchievementBadge() ? (id)NSNull.null : RFArchiveBadge(@"AuthorFlair"),
+    @"authorCommunityBadge" : NSNull.null,
+    @"authorFlair" : RFArchiveBadge(@"AuthorFlair"),
     @"authorInfo" : RFArchiveAuthor(copy) ?: (id)NSNull.null,
     @"awardings" : @[],
     @"commentPrivateInfo" : NSNull.null,
@@ -641,8 +610,8 @@ static NSDictionary *RFArchiveDeletedCommentWhole(NSDictionary *deleted, NSDicti
   [comment addEntriesFromDictionary:@{
     @"__typename" : @"Comment",
     @"annotations" : @{@"__typename" : @"CommentAnnotations", @"references" : @[], @"richtext" : content[@"richtext"]},
-    @"authorCommunityBadge" : RFArchiveAchievementBadge() ?: (id)NSNull.null,
-    @"authorFlair" : RFArchiveAchievementBadge() ? (id)NSNull.null : RFArchiveBadge(@"AuthorFlair"),
+    @"authorCommunityBadge" : NSNull.null,
+    @"authorFlair" : RFArchiveBadge(@"AuthorFlair"),
     @"authorInfo" : RFArchiveAuthor(copy) ?: (id)NSNull.null,
     @"awardings" : @[],
     @"commentPrivateInfo" : NSNull.null,
@@ -831,7 +800,6 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
   NSMutableDictionary *privateStats = [post[@"postStatsPrivate"] isKindOfClass:NSMutableDictionary.class] ? post[@"postStatsPrivate"] : nil;
   for (NSString *key in [privateStats allKeys])
     if (![key isEqualToString:@"__typename"]) privateStats[key] = NSNull.null;
-  NSDictionary *achievement = RFArchiveAchievementBadge();
   NSNumber *score = [copy[@"score"] isKindOfClass:NSNumber.class] ? copy[@"score"] : @0;
   NSNumber *ratio = [copy[@"upvote_ratio"] isKindOfClass:NSNumber.class] ? copy[@"upvote_ratio"] : @1;
 
@@ -852,7 +820,7 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
   // Plain, locked and recovered. The archived flag makes the app say votes and comments can't be added.
   [post addEntriesFromDictionary:@{
     @"__typename" : @"SubredditPost",
-    @"authorCommunityBadge" : achievement ?: (id)NSNull.null,
+    @"authorCommunityBadge" : NSNull.null,
     @"authorFlair" : NSNull.null,
     @"authorOnlyInfo" : NSNull.null,
     @"automatedFeedback" : NSNull.null,
@@ -863,7 +831,7 @@ static NSDictionary *RFArchiveRealPost(NSDictionary *deleted, NSDictionary *copy
     @"devvit" : NSNull.null,
     @"distinguishedAs" : NSNull.null,
     @"domain" : link ? linkDomain : [@"self." stringByAppendingString:communityName],
-    @"flair" : achievement ? (id)NSNull.null : RFArchiveBadge(@"PostFlair"),
+    @"flair" : RFArchiveBadge(@"PostFlair"),
     @"gallery" : NSNull.null,
     @"isActiveComments" : @NO,
     @"isArchived" : @YES,
@@ -973,12 +941,10 @@ NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDicti
     // Reddit's app shows it as removed whenever it says who removed it.
     item[@"removedByCategory"] = NSNull.null;
     if (![item[@"authorInfo"] isKindOfClass:NSDictionary.class]) item[@"authorInfo"] = RFArchiveAuthor(copy) ?: (id)NSNull.null;
-    // The badge goes where Reddit's achievement badges go, by the name, which needs an icon. Without
-    // one: a post's coloured tag when it has none of its own, otherwise author flair (which the app
-    // shows as plain text by the name).
-    NSDictionary *achievement = RFArchiveAchievementBadge();
-    if (achievement) item[@"authorCommunityBadge"] = achievement;
-    else if (RFArchiveIsPost(item) && ![item[@"flair"] isKindOfClass:NSDictionary.class]) item[@"flair"] = RFArchiveBadge(@"PostFlair");
+    // The badge: a post's coloured tag when it has none of its own, otherwise author flair (which the
+    // app shows as plain text by the name). Not Reddit's achievement badges: since Reddit 2026.49.0
+    // the app shows every one of them as "Top Contributor", whatever its label and icon.
+    if (RFArchiveIsPost(item) && ![item[@"flair"] isKindOfClass:NSDictionary.class]) item[@"flair"] = RFArchiveBadge(@"PostFlair");
     else item[@"authorFlair"] = RFArchiveBadge(@"AuthorFlair");
     changed = YES;
   });
