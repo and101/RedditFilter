@@ -19,6 +19,7 @@ NSString *RFFollowingAddedSort(NSString **time) { return nil; }
 void RFSetKeepFeedPosition(BOOL keep) {}
 // PostPageFeed.x hides part of Reddit's post page, which isn't part of this test.
 void RFSetHidePostPageFeed(BOOL hide) {}
+void RFProfileCommentsNoteRequest(void) {}
 // ScreenRestore.x reopens Reddit's screens, which isn't part of this test.
 void RFSetRestoreScreens(BOOL restore) {}
 void RFSetRestoreOptions(BOOL afterSwipe, NSInteger hours) {}

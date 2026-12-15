@@ -44,6 +44,11 @@ FBPCommentSheetAdapterView
 # Keep feed position (FeedPosition.x)
 _TtC6Reddit13SceneDelegate
 _TtC8SliceKit18ListCollectionView
+# Pull to refresh on a profile's Comments tab (ProfileCommentsRefresh.x)
+_TtC15Profiles_Legacy25CommentListViewController
+listingStateController:didPullToRefresh:
+_TtC8PagedTab11SegmentItem
+$s6Apollo14CachePolicy_v1O7defaultACvpZ
 # Reopen screens (ScreenRestore.x)
 _TtC9Home_Impl41PerFeedScreenviewHomeScreenViewController
 _TtC18Subreddit_Internal29SubredditScreenViewController

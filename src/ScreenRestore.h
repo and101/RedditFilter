@@ -36,6 +36,9 @@ void RFScreenRestoreFeedPage(NSString *operation, NSURLRequest *request);
 // Forgets every post's comments (the comment filters changed, another account, incognito).
 void RFScreenRestoreForgetComments(void);
 
+// A profile screen's username, read from the screen (nil if it can't be found).
+NSString *RFScreenRestoreProfileName(id profile);
+
 // How the app was last closed, for Diagnostics: "Closed by iOS", "Swiped away", ...
 NSString *RFLastCloseStatus(void);
 // The same with what iOS kept, what was left open and what was done at launch. What was left open can name

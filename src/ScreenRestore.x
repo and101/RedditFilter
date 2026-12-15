@@ -251,6 +251,10 @@ static NSString *RFProfileName(UIViewController *profile) {
   return name;
 }
 
+NSString *RFScreenRestoreProfileName(id profile) {
+  return [profile isKindOfClass:UIViewController.class] ? RFProfileName(profile) : nil;
+}
+
 static BOOL RFIsClass(id object, NSString *name) {
   // Looked up once per name: this runs many times on every tick of a restore. Main thread only.
   static NSMutableDictionary<NSString *, id> *classes;

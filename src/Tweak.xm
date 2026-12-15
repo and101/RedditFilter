@@ -13,6 +13,7 @@
 #import "Preferences.h"
 #import "PostPageFeed.h"
 #import "ScreenRestore.h"
+#import "ProfileCommentsRefresh.h"
 #import "TrackerBlock.h"
 #import "Redgifs.h"
 #import "SwipeCollapse.h"
@@ -687,6 +688,8 @@ static BOOL RFIsAPIHost(NSString *host) {
                    });
     }
   }
+  // Pull to refresh on a profile's Comments tab: whether the app asked (ProfileCommentsRefresh.x).
+  if ([operation isEqualToString:@"UserComments"] && ![NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request]) RFProfileCommentsNoteRequest();
   // Keep feed position: every request's login token says whether Reddit's in incognito.
   if (operation && RFFeedCacheEnabled()) RFFeedCacheNoteRequest(operation, request);
 

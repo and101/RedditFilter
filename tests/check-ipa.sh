@@ -44,7 +44,8 @@ fail() { echo "FAIL: $*"; failed=1; }
 section=
 while read -r line; do
   case $line in '' | '#'*) continue ;; '['*) section=$line; continue ;; esac
-  if grep -qF -- "$line" "$work/strings"; then
+  # Exported Swift symbols aren't plain strings in device builds; Reddit's own imports list them.
+  if grep -qF -- "$line" "$work/strings" || grep -qF -- "$line" "$work/imports"; then
     [ "$section" = "[legacy]" ] && echo "legacy name still present: $line"
   else
     [ "$section" = "[required]" ] && fail "$line is gone (see tests/reddit-contract.txt)"
