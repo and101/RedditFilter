@@ -1,6 +1,6 @@
 // ProfileCommentsRefresh.h
 //
-// Pull to refresh on a profile's Comments tab: Reddit's app (2026.49.0) takes the pull but answers it
+// Pull to refresh on a profile's Comments tab: Reddit's app (since 2026.49.0) takes the pull but answers it
 // from its cache, without asking Reddit. The pull is made to skip the cache. If no request starts even
 // so, the profile is opened again on the same tab, which does ask.
 

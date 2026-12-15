@@ -3,7 +3,8 @@
 # Reddit responses. Needs Xcode, Theos (for its Logos preprocessor) and a booted simulator, or pass a
 # simulator's ID. Built with DEBUG_MENU's flag for the login notes (the tests turn Diagnostics on), and as a
 # sideloaded build, so the app's own password login is tested with a stand-in for the browser sheet.
-# Also runs tests/ColoredCommentsTests.mm on the color rules in src/ColoredComments.x.
+# Also runs tests/ColoredCommentsTests.mm on the color rules in src/ColoredComments.x, and tests of the hooks
+# in src/ArticleSafari.x, src/NotificationsPrompt.x and src/ProfileCommentsRefresh.x.
 set -eu
 cd "$(dirname "$0")/.."
 : "${THEOS:=$HOME/theos}"
@@ -33,3 +34,15 @@ xcrun --sdk iphonesimulator clang++ $flags -framework UIKit -framework SafariSer
   -DARTICLE_SAFARI_SOURCE="\"$test_dir/ArticleSafari.mm\"" \
   tests/ArticleSafariTests.mm -x objective-c src/DebugMenu.x -x none -o "$test_dir/ArticleSafariTests"
 xcrun simctl spawn "$device" "$test_dir/ArticleSafariTests"
+
+# In a folder of its own: the test puts Reddit's words next to itself, where the app has them.
+mkdir "$test_dir/prompt"
+"$THEOS/bin/logos.pl" -c generator=internal src/NotificationsPrompt.x >"$test_dir/NotificationsPrompt.m"
+xcrun --sdk iphonesimulator clang $flags -framework UIKit -DNOTIFICATIONS_PROMPT_SOURCE="\"$test_dir/NotificationsPrompt.m\"" \
+  src/NotificationsPrompt.m tests/NotificationsPromptHookTests.m -o "$test_dir/prompt/NotificationsPromptHookTests"
+xcrun simctl spawn "$device" "$test_dir/prompt/NotificationsPromptHookTests"
+
+"$THEOS/bin/logos.pl" -c generator=internal src/ProfileCommentsRefresh.x >"$test_dir/ProfileCommentsRefresh.m"
+xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework QuartzCore -DPROFILE_COMMENTS_SOURCE="\"$test_dir/ProfileCommentsRefresh.m\"" \
+  tests/ProfileCommentsRefreshTests.m -o "$test_dir/ProfileCommentsRefreshTests"
+xcrun simctl spawn "$device" "$test_dir/ProfileCommentsRefreshTests"

@@ -32,7 +32,12 @@ static dispatch_block_t RFNotNowAnswer(UIViewController *controller) {
   } @catch (NSException *exception) {
   }
   // Without its handler, Reddit would wait for an answer that never comes.
-  return handler ? ^{ handler(notNow); } : (dispatch_block_t)nil;
+  if (!handler) return nil;
+  // Keeps the alert until then: Reddit gives its own answer if the alert goes before it's answered.
+  return ^{
+    handler(notNow);
+    (void)alert;
+  };
 }
 
 %hook UIViewController

@@ -286,6 +286,8 @@ static UIEdgeInsets RFInsetKeepingSpinner(UIScrollView *list, UIEdgeInsets asked
     objc_setAssociatedObject(list, &kRFSpinnerRoomKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return asked;
   }
+  // The screen can also read the inset, change only its bottom and write it back: the room's already in it.
+  if (fabs(asked.top - list.contentInset.top) < 0.5) return asked;
   NSNumber *room = objc_getAssociatedObject(list, &kRFSpinnerRoomKey);
   if (!room) {
     // The first time since it started: what UIKit added is still on top of the screen's own inset.
