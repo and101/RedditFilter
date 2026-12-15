@@ -47,6 +47,8 @@ _TtC8SliceKit18ListCollectionView
 # Pull to refresh on a profile's Comments tab (ProfileCommentsRefresh.x)
 _TtC15Profiles_Legacy25CommentListViewController
 listingStateController:didPullToRefresh:
+majorContentScrollView
+BaseCollectionView
 _TtC8PagedTab11SegmentItem
 $s6Apollo14CachePolicy_v1O7defaultACvpZ
 # Reopen screens (ScreenRestore.x)

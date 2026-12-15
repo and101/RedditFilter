@@ -7,6 +7,11 @@
 // So for the length of the pull the default is set to fetchIgnoringCacheData: the list asks Reddit and
 // refreshes in place, with Reddit's own spinner.
 //
+// The spinner needs help to stay while that's loading: each time the Comments screen is laid out, it sets
+// its list's top inset back to its own value, which takes away the room UIKit made for the spinner, so it
+// closes as soon as you let go. (With the cached answer it was over too soon to notice.) While the list is
+// refreshing, that room is kept, and UIKit takes it away again as the refresh ends.
+//
 // If that's not possible in some build (no such setting) and nothing has been asked for a moment after
 // the pull, the profile is opened again (through the app's own link handling), the old one is taken out
 // from under it, and the new one is moved to the tab that was showing. A picture of the screen covers the
@@ -16,11 +21,13 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <dlfcn.h>
+#import <objc/runtime.h>
 #import "ProfileCommentsRefresh.h"
 #import "ScreenRestore.h"
 
 static NSString *const kRFCommentListClass = @"Profiles_Legacy.CommentListViewController";
 static NSString *const kRFProfileScreenClass = @"Profiles.ProfileCoreStackViewController";
+static NSString *const kRFListClass = @"BaseCollectionView";
 static NSString *const kRFTabItemClass = @"PagedTab.SegmentItem";
 // How long the app has to ask after the pull before the profile is opened again.
 static const double kRFRequestWait = 1.0;
@@ -261,7 +268,35 @@ static void RFReopenProfile(UIViewController *list) {
 }
 
 @interface RFCommentList : UIViewController
+- (UIScrollView *)majorContentScrollView;
 @end
+@interface RFCommentCollection : UICollectionView
+@end
+
+// The Comments list whose screen is being laid out, so an inset set now is the screen's own (not
+// UIKit's, for the spinner). Main thread only.
+static __unsafe_unretained UIScrollView *gListInLayout;
+// The most room a spinner can take: anything more isn't the spinner's.
+static const CGFloat kRFMaxSpinnerRoom = 200;
+static const char kRFSpinnerRoomKey = 0; // on the list, while it's refreshing: the room UIKit made
+
+// The inset to use instead of the one the screen asks for.
+static UIEdgeInsets RFInsetKeepingSpinner(UIScrollView *list, UIEdgeInsets asked) {
+  if (!list.refreshControl.isRefreshing) {
+    objc_setAssociatedObject(list, &kRFSpinnerRoomKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return asked;
+  }
+  NSNumber *room = objc_getAssociatedObject(list, &kRFSpinnerRoomKey);
+  if (!room) {
+    // The first time since it started: what UIKit added is still on top of the screen's own inset.
+    CGFloat added = list.contentInset.top - asked.top;
+    if (added <= 0 || added > kRFMaxSpinnerRoom) return asked;
+    room = @(added);
+    objc_setAssociatedObject(list, &kRFSpinnerRoomKey, room, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  asked.top += room.doubleValue;
+  return asked;
+}
 @interface RFToast : UIView
 @end
 
@@ -290,7 +325,24 @@ static void RFReopenProfile(UIViewController *list) {
     RFReopenProfile(list);
   });
 }
+%end
+%end
 
+%group RFSpinnerHooks
+%hook RFCommentList
+- (void)viewDidLayoutSubviews {
+  UIScrollView *before = gListInLayout;
+  UIScrollView *list = [self majorContentScrollView];
+  gListInLayout = list;
+  %orig;
+  gListInLayout = before;
+}
+%end
+
+%hook RFCommentCollection
+- (void)setContentInset:(UIEdgeInsets)inset {
+  %orig((UIScrollView *)self == gListInLayout ? RFInsetKeepingSpinner((UIScrollView *)self, inset) : inset);
+}
 %end
 %end
 
@@ -325,6 +377,10 @@ static void RFReopenProfile(UIViewController *list) {
   if ([list isSubclassOfClass:UIViewController.class] &&
       [list instancesRespondToSelector:@selector(listingStateController:didPullToRefresh:)])
     %init(RFCommentListHooks, RFCommentList = list);
+  Class collection = NSClassFromString(kRFListClass);
+  if ([list isSubclassOfClass:UIViewController.class] && [list instancesRespondToSelector:@selector(majorContentScrollView)] &&
+      [collection isSubclassOfClass:UICollectionView.class])
+    %init(RFSpinnerHooks, RFCommentList = list, RFCommentCollection = collection);
   Class toast = NSClassFromString(@"RPLComponents.RPLToast");
   if ([toast isSubclassOfClass:UIView.class]) %init(RFToastHooks, RFToast = toast);
 }
