@@ -403,6 +403,40 @@ static BOOL RFIsKeywordPostPreview(id node, const RFContext *ctx) {
          RFContentMatchesKeywords(RFDict(preview[@"post"]), ctx->keywords);
 }
 
+// A short list of posts in one feed card (FeedCollectionComponent, new in 2026.50 and behind an
+// experiment). Each post only has the fields the list shows, so there's no text or flair to check.
+// Returns YES if it changed anything; `empty` is set when none of its posts are left.
+static BOOL RFFilterCollection(NSMutableDictionary *collection, const RFContext *ctx, BOOL *empty) {
+  NSArray *items = RFArray(collection[@"items"]);
+  if (!items.count || ![RFString(collection[@"__typename"]) isEqualToString:@"FeedCollectionComponent"]) return NO;
+  NSArray *rules = RFCurrentPostRules(ctx->prefs);
+  NSMutableArray *kept = [NSMutableArray arrayWithCapacity:items.count];
+  BOOL changed = NO;
+  for (id item in items) {
+    NSMutableDictionary *post = RFMutableDict(RFDict(item)[@"post"]);
+    if (post && ctx->prefs.nsfw && RFTrue(post[@"isNsfw"])) {
+      RFCount(RFStatNSFW, post);
+      continue;
+    }
+    NSMutableDictionary *linked = [post mutableCopy];
+    // Rules look at a post's domain, which isn't asked for here. A text post's address is its own page.
+    if (rules && !RFTrue(post[@"isSelfPost"])) linked[@"domain"] = [NSURL URLWithString:RFString(post[@"url"]) ?: @""].host;
+    if (post && ((ctx->keywords && RFContentMatchesKeywords(post, ctx->keywords)) || RFPostMatchesRules(linked, rules))) {
+      RFCount(RFStatKeywordPosts, post);
+      continue;
+    }
+    if (post && ctx->prefs.scores) {
+      post[@"isScoreHidden"] = @YES;
+      changed = YES;
+    }
+    [kept addObject:item];
+  }
+  if (kept.count == items.count) return changed;
+  collection[@"items"] = kept;
+  *empty = !kept.count;
+  return YES;
+}
+
 // The fields of a real post card (CellGroup) among the edges, to build an empty one with. Reddit's parser
 // drops the whole page if a card lacks a field its query asks for (2026.45 added aiDisclosure), so the
 // card copies whatever the page's own cards have.
@@ -439,8 +473,10 @@ static BOOL RFFilterEdges(NSArray *edges, const RFContext *ctx) {
     NSMutableDictionary *wrapper = RFMutableDict(edge);
     BOOL videos = wrapper && ctx->prefs.videosForYou && RFIsVideosForYou(wrapper[@"node"]);
     BOOL extra = wrapper && ctx->prefs.extraCards && RFIsExtraFeedCard(wrapper[@"node"]);
-    if (videos || extra || (wrapper && RFIsKeywordPostPreview(wrapper[@"node"], ctx))) {
-      RFCount(videos ? RFStatVideosForYou : extra ? RFStatExtraCards : RFStatKeywordPosts, wrapper[@"node"]);
+    BOOL emptied = NO; // its posts are counted one by one
+    if (wrapper && !videos && !extra) changed |= RFFilterCollection(RFMutableDict(wrapper[@"node"]), ctx, &emptied);
+    if (videos || extra || emptied || (wrapper && RFIsKeywordPostPreview(wrapper[@"node"], ctx))) {
+      if (!emptied) RFCount(videos ? RFStatVideosForYou : extra ? RFStatExtraCards : RFStatKeywordPosts, wrapper[@"node"]);
       if (!fieldsRead) {
         fields = RFCardFields(edges);
         fieldsRead = YES;
@@ -572,7 +608,8 @@ static BOOL RFFilterPostExtras(NSMutableDictionary *root, const RFContext *ctx) 
       known = [NSSet setWithArray:@[
         @"RelatedPostsFeedUnit", @"RelatedAnswersFeedUnit", @"RelatedCommunitiesFeedUnit", @"CommentForestHeaderFeedUnit",
         @"CommentForestEmptyStateFeedUnit", @"CommentTreeFeedUnit", @"NavigationCTAFeedUnit", @"CommentForestPlaceholderFeedElement",
-        @"ConversationAdFeedUnit", @"ConversationAdPlaceholderFeedUnit"
+        @"ConversationAdFeedUnit", @"ConversationAdPlaceholderFeedUnit",
+        @"InlineContinuationFeedUnit" // 2026.50: the row that loads more
       ]];
     });
     for (id edge in edges) {

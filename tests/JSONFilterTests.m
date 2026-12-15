@@ -391,7 +391,8 @@ int main(void) {
     // Post page parts RedditFilter doesn't know
     Check([status(@"Other post page parts", &level) isEqual:@"\u2713 None"], @"No post page parts yet");
     Filter(Post(@{@"detailComponents": @{@"components": @{@"edges": @[
-      @{@"node": @{@"__typename": @"RelatedPostsFeedUnit"}}, @{@"node": @{@"__typename": @"ShinyAdUnit"}}
+      @{@"node": @{@"__typename": @"RelatedPostsFeedUnit"}}, @{@"node": @{@"__typename": @"ShinyAdUnit"}},
+      @{@"node": @{@"__typename": @"InlineContinuationFeedUnit", @"cursor": @"c"}}
     ]}}}), @"PostInfoById", off);
     NSDictionary *partsRow = nil;
     for (NSDictionary *row in [[RFSchemaDebug shared] snapshot]) if ([row[kRFDebugOp] isEqual:@"Other post page parts"]) partsRow = row;
@@ -521,6 +522,36 @@ int main(void) {
     Check([previewEdges[0][@"node"][@"__typename"] isEqual:@"CellGroup"] && [previewEdges[0][@"node"][@"cells"] count] == 0,
           @"Swap whole-post cards with a keyword for an empty card");
     Check([previewEdges[1][@"node"][@"__typename"] isEqual:@"PostPreviewComponent"], @"Keep whole-post cards without keywords");
+
+    // Posts in a FeedCollectionComponent, a short list in one card
+    NSDictionary *(^Item)(NSString *, NSString *, NSString *, BOOL) = ^(NSString *postId, NSString *title, NSString *url, BOOL isNsfw) {
+      return @{@"__typename": @"CompactFeedPostCollectionItem", @"id": postId,
+               @"post": @{@"__typename": @"SubredditPost", @"id": postId, @"title": title, @"url": url, @"isNsfw": @(isNsfw),
+                          @"isSelfPost": @([url containsString:@"reddit.com"]), @"isScoreHidden": @NO, @"score": @5}};
+    };
+    NSDictionary *plainItem = Item(@"t3_l1", @"Hi", @"https://www.reddit.com/r/a/1", NO);
+    NSDictionary *wordItem = Item(@"t3_l2", @"My Tesla", @"https://www.reddit.com/r/a/2", NO);
+    NSDictionary *nsfwItem = Item(@"t3_l3", @"Hello", @"https://www.reddit.com/r/a/3", YES);
+    NSDictionary *siteItem = Item(@"t3_l4", @"News", @"https://www.example.com/story", NO);
+    NSDictionary *(^Listed)(NSArray *) = ^(NSArray *items) {
+      return Feed(@[@{@"__typename": @"FeedCollectionComponent", @"id": @"list", @"header": @{@"title": @"More"}, @"items": items}]);
+    };
+    NSDictionary *(^ListAfter)(NSArray *, RFPrefs) = ^NSDictionary *(NSArray *items, RFPrefs prefs) {
+      return Filter(Listed(items), @"HomeFeedSdui", prefs)[@"data"][@"homeV3"][@"elements"][@"edges"][0][@"node"];
+    };
+    NSArray *allItems = @[plainItem, wordItem, nsfwItem, siteItem];
+    Check([Filter(Listed(allItems), @"HomeFeedSdui", off) isEqual:Listed(allItems)], @"Leave a list of posts alone with the filters off");
+    Check([ListAfter(allItems, keywords)[@"items"] isEqual:(@[plainItem, nsfwItem, siteItem])], @"Take posts with a keyword out of a list");
+    Check([ListAfter(allItems, nsfw)[@"items"] isEqual:(@[plainItem, wordItem, siteItem])], @"Take NSFW posts out of a list");
+    NSDictionary *emptyList = ListAfter(@[wordItem], keywords);
+    Check([emptyList[@"__typename"] isEqual:@"CellGroup"] && [emptyList[@"cells"] count] == 0, @"Swap a list with nothing left for an empty card");
+    RFPrefs listScores = off;
+    listScores.scores = YES;
+    Check([ListAfter(allItems, listScores)[@"items"][0][@"post"][@"isScoreHidden"] isEqual:@YES], @"Hide scores in a list");
+    RFSetFilterKeywords(@[@"site:example.com", @"site:reddit.com"]);
+    Check([ListAfter(allItems, keywords)[@"items"] isEqual:(@[plainItem, wordItem, nsfwItem])], @"Website rules work in a list, but not on text posts");
+    RFSetFilterKeywords(@[@"tesla"]);
+
     NSDictionary *noMatch = @{@"data": @{@"postsInfoByIds": @[@{@"id": @"t3_a", @"content": @{@"markdown": @"Fine"}}]}};
     Check(RFFeedHidingFullTextMatches(Data(bodyFeed), Data(noMatch), keywords) == nil, @"Leave the page alone when nothing matches");
     NSDictionary *linked = @{@"data": @{@"postsInfoByIds": @[

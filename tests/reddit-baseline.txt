@@ -308,6 +308,44 @@ CrossPostCell crosspostCellFragment: id
 CrossPostCell crosspostCellFragment: innerPost
 CrossPostCell crosspostCellFragment: innerPost > ...cellGroupInnerFragment
 CrossPostCell crosspostCellFragment: innerPostType @include(if:$includeRepostInnerPostType)
+FeedCollectionComponent feedCollectionComponentFragment: header
+FeedCollectionComponent feedCollectionComponentFragment: header > action
+FeedCollectionComponent feedCollectionComponentFragment: header > action > destination
+FeedCollectionComponent feedCollectionComponentFragment: header > action > destination > <FollowingFeedDestination>
+FeedCollectionComponent feedCollectionComponentFragment: header > action > destination > <FollowingFeedDestination> > id
+FeedCollectionComponent feedCollectionComponentFragment: header > title
+FeedCollectionComponent feedCollectionComponentFragment: id
+FeedCollectionComponent feedCollectionComponentFragment: items
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem>
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost>
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > gallery
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > gallery > items
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > gallery > items > id
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > media
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > media > typeHint
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > subreddit
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > subreddit > id
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > subreddit > name
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > subreddit > styles
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > subreddit > styles > icon
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > thumbnail
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > <SubredditPost> > thumbnail > url
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > commentCount
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > createdAt
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > crosspostRoot
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > id
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > isNsfw
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > isScoreHidden
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > isSelfPost
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > isSpoiler
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > score
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > title
+FeedCollectionComponent feedCollectionComponentFragment: items > <CompactFeedPostCollectionItem> > post > url
+FeedCollectionComponent feedCollectionComponentFragment: items > id
+FeedCollectionComponent feedCollectionComponentFragment: layout
+FeedCollectionComponent feedCollectionComponentFragment: layout > <CompactListLayout>
+FeedCollectionComponent feedCollectionComponentFragment: layout > <CompactListLayout> > id
 FeedElement feedElementFragment: ...amaCarouselFeedUnitFragment
 FeedElement feedElementFragment: <CardPostCommunityRecommendationsFeedUnit> > ...cardPostCommunityRecommendationsFeedUnitFragment @include(if:$includeCommunityRecommendations)
 FeedElement feedElementFragment: <CardPostCommunityRecommendationsFeedUnit> @include(if:$includeCommunityRecommendations)

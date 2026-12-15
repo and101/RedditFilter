@@ -22,6 +22,7 @@ CARD_TYPES = {
     "CellGroup", "CellInfo", "CrossPostCell", "FeedElement", "FeedElementConnection", "FeedElementEdge",
     "PostPreviewComponent", "SearchComponent", "SearchListComponent", "SearchGridComponent",
     "SearchMainConnection", "SearchPost", "SearchAdPost", "ConversationAdFeedUnit",
+    "FeedCollectionComponent", "CompactFeedPostCollectionItem",
 }
 TOKEN = re.compile(r'\.\.\.|[A-Za-z_]\w*|"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|[{}()\[\]:@$!,=]')
 
