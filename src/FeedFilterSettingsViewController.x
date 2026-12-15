@@ -963,9 +963,8 @@ static NSString *RFInfoText(NSInteger tag) {
              @"Dynamic Island. Turn this off to stop it. This also turns it off in Reddit's own settings, and one "
              @"already showing goes the next time you leave Reddit.";
     case RFNotificationsPrompt:
-      return @"Reddit shows its own screen asking to turn on notifications before iOS asks. Turn this off to stop "
-             @"it showing. You can still turn notifications on in Reddit's settings. If Reddit asks on every launch, "
-             @"such as under LiveContainer, turn this off.";
+      return @"Reddit asks you to turn on notifications when you open it, and after things like commenting. Turn this "
+             @"off to stop it asking. You can still turn notifications on in Reddit's settings.";
     case RFTranslations:
       return @"Reddit can show posts and comments machine-translated into your app language. Turn this off to "
              @"always see them as they were written. Posts already loaded stay as they are until you refresh.";

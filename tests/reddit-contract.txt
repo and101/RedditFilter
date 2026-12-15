@@ -181,8 +181,17 @@ CommunityDrawerViewSection
 gamesOnReddit
 redditPro
 
-# Notifications prompt (NotificationsPrompt.x): Reddit's own screen asking to turn notifications on
-# and its "Not now" action
+# Notifications prompt (NotificationsPrompt.x): the strings that tell Reddit's alerts apart, where
+# they're kept, and the full-screen version with its "Not now" action
+RedditAppAssetsBundle
+Notifications_AssetsBundle
+.keys.json.lzfse
+.values.json.lzfse
+prompt.title.regularStyle.text
+prompt.body.regularStyle.text
+prompt.denyButton.title
+reprompt.generic.title
+reprompt.fiveSessions.text1
 _TtC45Notifications_NotificationsPrompting_Internal31RequestPermissionViewController
 Notifications_NotificationsPrompting_Internal.RequestPermissionViewController
 cancelButtonAction

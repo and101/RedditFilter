@@ -7,7 +7,7 @@
 #    server addresses, URLSession calls, networking experiments, ad types/fields, the places they're
 #    asked for and the fields of feed and search cards. Anything new or gone is listed for review.
 #    --update saves this build as the new baseline once reviewed.
-# 3. Runs tests/run.sh, then tests/run-sim.sh with every GraphQL/OAuth address found, so the real
+# 3. Runs tests/run.sh (with Reddit's own strings for the notifications prompt), then tests/run-sim.sh with every GraphQL/OAuth address found, so the real
 #    network hook is checked against each one (needs a booted simulator; skipped otherwise).
 set -eu
 cd "$(dirname "$0")/.."
@@ -91,7 +91,7 @@ fi
 
 # 3. The filter's own tests, then the real hook against every API address in this build
 echo
-tests/run.sh || fail "JSON filter tests (see above)"
+RF_REDDIT_APP=$app tests/run.sh || fail "JSON filter tests (see above)"
 hosts=$(sed -n '/^\[hosts\]/,/^\[/p' "$work/baseline" | grep -E '(^|\.|-)(gql|graphql|oauth)' | paste -sd, -)
 echo
 echo "API addresses: $hosts"
