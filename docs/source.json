@@ -40,14 +40,14 @@
       ],
       "versions": [
         {
-          "version": "2026.49.0",
-          "buildVersion": "685723",
-          "marketingVersion": "1.4.4 (Reddit 2026.49.0)",
-          "date": "2026-12-09",
-          "localizedDescription": "RedditFilter 1.4.4, built for Reddit 2026.49.0.\n\nNew in 1.4.4\n\n• Translations: turn it off to see posts and comments as they were written, instead of machine-translated into your app language. Posts already loaded stay as they are until you refresh. It's on the Appearance page. By Vinceundco (#5).\n• Side menu: hide the Recently visited, Games on Reddit, Resources and Reddit Pro sections of the menu behind the sidebar button on Home. On the Appearance page. Restart Reddit after changing them. By Vinceundco (#7).\n• Communities tab: turn it off to hide the Communities tab Reddit adds to the tab bar for some accounts. Your communities are still in the menu at the top left of Home. On the Appearance page. Restart Reddit after changing it.\n• Banana Counter: turn it off to stop Reddit's count of the posts you've viewed on the Lock Screen and in the Dynamic Island. This also turns it off in Reddit's own settings, and one already showing goes the next time you leave Reddit. On the Appearance page.\n• Turning off Recommended now also hides the related posts at the end of a post's comments. By Vinceundco (#8).\n• Count videos: on the RedGIFs page, shows how many videos were swapped to RedGIFs today, how many have no sound on RedGIFs, and how many RedGIFs didn't answer. Videos count as pages load. It's off by default, nothing is counted while it's off, and the counts stay on your device.\n• Backups include the new switches.\n\nFixes\n\n• Play RedGIFs directly: with Reddit 2026.49, videos played Reddit's silent copy on the post page and in full screen. They now play RedGIFs' own file with sound there too, and the first video starts sooner. With Vinceundco (#6).",
-          "downloadURL": "https://github.com/and101/RedditFilter/releases/download/v2026.49.0-1.4.4/RedditFilter_2026.49.0-1.4.4.ipa",
-          "size": 149250674,
-          "sha256": "2c3f30d0d165a35fd0998e0684a5c85c4a73f4cab7a056a8ca82ebdaa09ba685",
+          "version": "2026.50.0",
+          "buildVersion": "688210",
+          "marketingVersion": "1.4.5 (Reddit 2026.50.0)",
+          "date": "2026-12-15",
+          "localizedDescription": "RedditFilter 1.4.5, built for Reddit 2026.50.0.\n\nNew in 1.4.5\n\n• Notifications prompt: turn it off to hide Reddit's pop-ups asking you to turn on notifications, such as when you open the app or after you comment. You can still turn notifications on in Reddit's settings. It's on the Appearance page (#10).\n• With VoiceOver or Switch Control, use Open RedditFilter on the side menu button on Home.\n• If Reddit shows a short list of posts in one feed card, your NSFW and Scores settings apply there too, along with title matches and website rules from Keywords.\n• Backups include the new switch.\n\nFixes\n\n• Pulling down on a profile's Comments tab now loads new comments. Reddit's app was showing the ones it already had.\n• With Show removed, recovered posts and comments now show a \"Recovered\" label where Reddit had been showing \"Top Contributor\". RedditFilter also leaves live posts alone when Reddit can't load the author's name.\n• Backup: before you import a file, it now lists only what's in it, and names any switches it turns on that contact other services. If the import changes Sort Following or Keep classic comment viewer, it asks you to restart Reddit.\n• If you leave Log in with browser part-way through, your next password login uses the details you enter.\n• Keep feed position: after you switch accounts, comment positions and Home posts from the previous account no longer carry over.\n• Keywords scrolls to and highlights an existing keyword if you try to add it again on its own.\n• The Archive check in Diagnostics now reports recent failures even if an earlier lookup worked.\n• Check for updates gives jailbreak users instructions for updating through their package manager or GitHub.",
+          "downloadURL": "https://github.com/and101/RedditFilter/releases/download/v2026.50.0-1.4.5/RedditFilter_2026.50.0-1.4.5.ipa",
+          "size": 150516042,
+          "sha256": "7971176454b47180419a96aaec6bf0da13deb5b94d4aefeda89b13048c384bd5",
           "minOSVersion": "16.0"
         }
       ],
