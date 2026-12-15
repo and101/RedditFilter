@@ -55,6 +55,11 @@ int main(void) {
     list.contentInset = UIEdgeInsetsMake(58, 0, 80, 0);
     Layout(10, 80);
     Check(list.contentInset.top == 58, @"The next refresh measures its own room");
+    // Pulled again with no layout in between.
+    list.contentInset = UIEdgeInsetsMake(70, 0, 80, 0);
+    RFForgetSpinnerRoom(list);
+    Layout(10, 80);
+    Check(list.contentInset.top == 70, @"So does one that starts before another layout");
     NSLog(@"All profile comments refresh tests passed.");
   }
   return 0;

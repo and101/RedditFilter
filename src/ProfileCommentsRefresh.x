@@ -280,10 +280,14 @@ static __unsafe_unretained UIScrollView *gListInLayout;
 static const CGFloat kRFMaxSpinnerRoom = 200;
 static const char kRFSpinnerRoomKey = 0; // on the list, while it's refreshing: the room UIKit made
 
+static void RFForgetSpinnerRoom(UIScrollView *list) {
+  if (list) objc_setAssociatedObject(list, &kRFSpinnerRoomKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 // The inset to use instead of the one the screen asks for.
 static UIEdgeInsets RFInsetKeepingSpinner(UIScrollView *list, UIEdgeInsets asked) {
   if (!list.refreshControl.isRefreshing) {
-    objc_setAssociatedObject(list, &kRFSpinnerRoomKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    RFForgetSpinnerRoom(list);
     return asked;
   }
   // The screen can also read the inset, change only its bottom and write it back: the room's already in it.
@@ -306,6 +310,8 @@ static UIEdgeInsets RFInsetKeepingSpinner(UIScrollView *list, UIEdgeInsets asked
 %hook RFCommentList
 - (void)listingStateController:(id)controller didPullToRefresh:(id)refreshControl {
   double pulled = CACurrentMediaTime();
+  // Each refresh measures the spinner's room for itself.
+  if ([self respondsToSelector:@selector(majorContentScrollView)]) RFForgetSpinnerRoom([self majorContentScrollView]);
   // The list asks for the page while the pull is handled (on the main thread, before it returns), so the
   // default is only changed for that long. Left alone if it isn't the usual one.
   uint8_t *policy = RFApolloDefaultPolicy();
