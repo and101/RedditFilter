@@ -1,4 +1,4 @@
-# Reddit 2026.49.0 (685723). Regenerate with: tests/check-ipa.sh <ipa> --update
+# Reddit 2026.50.0 (688210). Regenerate with: tests/check-ipa.sh <ipa> --update
 [hosts]
 accounts.reddit.com
 ads-api.reddit.com
@@ -59,6 +59,7 @@ ios_fbp_performance_gql_m1
 ios_gate_pdp_graphql_debug_logging
 ios_gql_normalized_cache_record_threshold_ratio
 ios_gql_preconnect_cloudflare_warming
+ios_gql_preconnect_post_di
 ios_gql_preconnect_session_outcome_count
 ios_gql_preconnect_session_reuse
 ios_gql_unpersisted_operation_reporting
@@ -77,6 +78,7 @@ ios_reddit_service_multipath_handover
 ios_reddit_url_session_adaptive_request_queue
 ios_reddit_url_session_api_gateway_migration
 ios_reddit_url_session_penalty_box_expiration
+ios_reddit_url_session_share_url_priority
 ios_reporting_typed_graphql_responses
 ios_search_graphql_resolver_v2_serp
 ios_search_graphql_resolver_v2_typeahead
@@ -317,6 +319,8 @@ FeedElement feedElementFragment: <CompactPostCommunityRecommendationsFeedUnit> >
 FeedElement feedElementFragment: <CompactPostCommunityRecommendationsFeedUnit> @include(if:$includeCommunityRecommendations)
 FeedElement feedElementFragment: <ContentForwardCommunityRecommendationsFeedUnit> > ...contentForwardCommunityRecommendationsFeedUnitFragment @include(if:$includeContentForwardCommunityRecommendations)
 FeedElement feedElementFragment: <ContentForwardCommunityRecommendationsFeedUnit> @include(if:$includeContentForwardCommunityRecommendations)
+FeedElement feedElementFragment: <FeedCollectionComponent> > ...feedCollectionComponentFragment @include(if:$includeFeedCollectionComponent)
+FeedElement feedElementFragment: <FeedCollectionComponent> @include(if:$includeFeedCollectionComponent)
 FeedElement feedElementFragment: <ListStyleCommunityRecommendationsFeedUnit> > ...listStyleCommunityRecommendationsFeedUnitFragment @include(if:$includeCommunityRecommendations)
 FeedElement feedElementFragment: <ListStyleCommunityRecommendationsFeedUnit> @include(if:$includeCommunityRecommendations)
 FeedElement feedElementFragment: <OnboardingEntrypointFeedUnit> > ...onboardingEntrypointFeedUnitFragment @include(if:$includeOnboardingFeedUnit)
