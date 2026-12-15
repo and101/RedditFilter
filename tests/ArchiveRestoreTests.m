@@ -120,6 +120,12 @@ int main(void) {
     Check([RFArchiveMissingNames(details) isEqual:(@[ @"t3_gone", @"t3_stub", @"t3_unknown" ])], @"Find posts their authors deleted");
     NSData *reference = JSON(@{@"data" : @{@"postInfoById" : @{@"__typename" : @"SubredditPost", @"id" : @"t3_live", @"commentForest" : @{@"trees" : @[]}}}});
     Check(RFArchiveMissingNames(reference).count == 0, @"Leave a reference to a post (no author field at all) alone");
+    NSDictionary *unfilled = @{@"__typename" : @"SubredditPost", @"id" : @"t3_live", @"title" : @"Still here",
+                               @"content" : @{@"markdown" : @"Text"}, @"authorInfo" : NSNull.null, @"removedByCategory" : NSNull.null};
+    NSData *partial = JSON(@{@"data" : @{@"postsInfoByIds" : @[ unfilled, deletedStub, authorless ]},
+                             @"errors" : @[ @{@"message" : @"x", @"path" : @[ @"postsInfoByIds", @0, @"authorInfo" ]} ]});
+    Check([RFArchiveMissingNames(partial) isEqual:(@[ @"t3_stub", @"t3_gone" ])],
+          @"A post whose author Reddit couldn't fill isn't one its author deleted (the others still are)");
     __block BOOL answered = NO;
     RFArchiveFetch(@[ @"t3", @"x", (id)NSNull.null, @"t5_abc" ], ^(NSDictionary *found) {
       answered = found.count == 0;

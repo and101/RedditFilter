@@ -40,6 +40,11 @@ void RFClearPendingWebSession(void) {
   setWebSession(nil);
 }
 
+// Whether a password login carries the placeholder the browser login fills in (never sent to Reddit).
+BOOL RFIsBrowserLoginPassword(NSString *password) {
+  return [password isEqualToString:kPlaceholderPassword];
+}
+
 #pragma mark - Browser
 
 // Why the cover lifted, which picks the banner shown over the page.
@@ -899,7 +904,11 @@ static void tapWhenEnabled(UIViewController *viewController, NSInteger attemptsL
   __weak UIViewController *weakController = viewController;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
     UIViewController *controller = weakController;
-    if (!controller.view.window) return;
+    if (!controller.view.window) {
+      // The form's gone, so this login won't finish: a later one mustn't be answered with its session.
+      RFClearPendingWebSession();
+      return;
+    }
     // The add-account screen puts its button above the keyboard, as an input accessory view.
     NSMutableArray<UIView *> *roots = [NSMutableArray arrayWithObject:controller.view];
     if (controller.inputAccessoryView) [roots addObject:controller.inputAccessoryView];
@@ -941,14 +950,17 @@ static void showAlert(UIViewController *viewController, NSString *title, NSStrin
 }
 
 // Fills the app's login form and submits it. The password request is then answered with the browser
-// session (see the NSURLSession hook in Tweak.xm), so the placeholder password is never sent.
-static void submitLoginForm(UIViewController *viewController, NSString *username) {
+// session (see the NSURLSession hook in Tweak.xm), so the placeholder password is never sent. The
+// session is only kept for that once the form's been found.
+static void submitLoginForm(UIViewController *viewController, NSString *username, NSString *session) {
   NSArray *textFields = subviewsOfClass(viewController.view, UITextField.class);
   if (textFields.count < 2) {
+    RFClearPendingWebSession();
     showAlert(viewController, @"Log in with browser",
               @"Couldn't find the login form. Open \"Use email or username\" and try again.");
     return;
   }
+  setWebSession(session);
   fillTextField(textFields[0], username);
   fillTextField(textFields[1], kPlaceholderPassword);
   [viewController.view endEditing:YES];
@@ -1022,8 +1034,9 @@ void RFStartBrowserLogin(UIViewController *viewController) {
   RFWebLoginViewController *webLogin = [RFWebLoginViewController new];
   __weak UIViewController *weakController = viewController;
   webLogin.completion = ^(NSString *session, NSString *username) {
-    setWebSession(session);
-    if (weakController) submitLoginForm(weakController, username);
+    UIViewController *controller = weakController;
+    if (controller) submitLoginForm(controller, username, session);
+    else RFClearPendingWebSession();
   };
   UINavigationController *navigationController =
       [[UINavigationController alloc] initWithRootViewController:webLogin];

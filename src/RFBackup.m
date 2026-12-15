@@ -68,11 +68,11 @@ static NSString *const kRFBackupSettingKeys[] = {
 static const NSInteger kRFBackupSettingKeyCount = sizeof(kRFBackupSettingKeys) / sizeof(kRFBackupSettingKeys[0]);
 
 @interface RFBackupSummary ()
-@property(nonatomic, copy) NSDictionary<NSString *, NSNumber *> *settings;
+@property(nonatomic, readwrite, copy) NSDictionary<NSString *, NSNumber *> *settings;
 @property(nonatomic, copy) NSArray<NSString *> *keywords;
 @property(nonatomic, copy) NSDictionary *stats;
-@property(nonatomic) BOOL hasKeywords;
-@property(nonatomic) BOOL hasStats;
+@property(nonatomic, readwrite) BOOL hasKeywords;
+@property(nonatomic, readwrite) BOOL hasStats;
 @property(nonatomic, readwrite) NSDate *exportedAt;
 @property(nonatomic, readwrite) NSUInteger settingCount;
 @property(nonatomic, readwrite) NSUInteger keywordCount;

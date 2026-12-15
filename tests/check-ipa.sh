@@ -67,10 +67,8 @@ done <tests/reddit-contract.txt
   python3 tests/graphql-ads.py "$work/strings"
 } >"$work/baseline"
 
-if [ "$update" = "--update" ]; then
-  cp "$work/baseline" tests/reddit-baseline.txt
-  echo "Saved as tests/reddit-baseline.txt"
-else
+# With --update, the baseline is replaced at the end, and only if every check passed.
+if [ "$update" != "--update" ]; then
   section_of() { sed -n "/^\[$2\]/,/^\[/p" "$1" | grep -v '^\['; }
   base=$(head -1 tests/reddit-baseline.txt | sed 's/^# //; s/\. Regenerate.*//')
   for section in hosts url-session network-experiments ad-schema ad-locations feed-fields; do
@@ -97,11 +95,22 @@ tests/run.sh || fail "JSON filter tests (see above)"
 hosts=$(sed -n '/^\[hosts\]/,/^\[/p' "$work/baseline" | grep -E '(^|\.|-)(gql|graphql|oauth)' | paste -sd, -)
 echo
 echo "API addresses: $hosts"
+skipped=
 if xcrun simctl list devices booted 2>/dev/null | grep -q Booted; then
   SIMCTL_CHILD_RF_API_HOSTS=$hosts tests/run-sim.sh || fail "network tests (see above)"
 else
   echo "No booted simulator: skipped the network tests. Boot one and run again."
+  skipped=" (network tests skipped: no booted simulator)"
 fi
 
 echo
-if [ $failed = 0 ]; then echo "Check passed. Review anything listed above."; else echo "Check failed."; exit 1; fi
+if [ $failed != 0 ]; then
+  [ "$update" = "--update" ] && echo "Baseline not updated."
+  echo "Check failed."
+  exit 1
+fi
+if [ "$update" = "--update" ]; then
+  cp "$work/baseline" tests/reddit-baseline.txt
+  echo "Saved as tests/reddit-baseline.txt"
+fi
+echo "Check passed$skipped. Review anything listed above."

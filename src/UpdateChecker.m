@@ -48,6 +48,13 @@ NSURL *RFUpdateURL(void) {
   return [NSURL URLWithString:page ?: kReleasesPage];
 }
 
+// How to update: an IPA is signed again, a package comes from where it was installed.
+#if RF_SIDELOADED
+static NSString *const kRFHowToUpdate = @"Download the new IPA from GitHub and sign it like before.";
+#else
+static NSString *const kRFHowToUpdate = @"Update it from your package manager, or download it from GitHub.";
+#endif
+
 static UIViewController *RFTopViewController(void) {
   UIWindow *window = nil;
   for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -82,10 +89,9 @@ static void RFShowUpdateAlert(NSString *tag, NSInteger attemptsLeft) {
       alertControllerWithTitle:[NSString stringWithFormat:@"RedditFilter %@ is available",
                                                           RFDescribe(RFTweakVersionFromTag(tag),
                                                                      RFRedditVersionFromTag(tag))]
-                       message:[NSString stringWithFormat:@"You have %@. Download the new IPA from GitHub and "
-                                                          @"sign it like before. You can turn these alerts off "
+                       message:[NSString stringWithFormat:@"You have %@. %@ You can turn these alerts off "
                                                           @"in RedditFilter settings.",
-                                                          RFDescribe(@RF_VERSION, RFInstalledRedditVersion())]
+                                                          RFDescribe(@RF_VERSION, RFInstalledRedditVersion()), kRFHowToUpdate]
                 preferredStyle:UIAlertControllerStyleAlert];
   [alert addAction:[UIAlertAction actionWithTitle:@"Not now" style:UIAlertActionStyleCancel handler:nil]];
   [alert addAction:[UIAlertAction actionWithTitle:@"View"
@@ -134,8 +140,11 @@ void RFFetchLatestRelease(void (^completion)(RFUpdateStatus status)) {
                   if (tag) {
                     [defaults setObject:[NSDate date] forKey:kLastCheckKey];
                     [defaults setObject:tag forKey:kLatestKey];
+                    // A page from an older release mustn't be opened for this one.
                     if ([page isKindOfClass:NSString.class] && [page hasPrefix:@"https://github.com/"])
                       [defaults setObject:page forKey:kLatestPageKey];
+                    else
+                      [defaults removeObjectForKey:kLatestPageKey];
                   }
                   if (completion)
                     completion(!tag ? RFUpdateStatusFailed
@@ -167,8 +176,7 @@ void RFCheckForUpdateNow(UIViewController *presenter, void (^finished)(void)) {
       case RFUpdateStatusAvailable:
         title = [NSString stringWithFormat:@"RedditFilter %@ is available",
                                            RFDescribe(RFTweakVersionFromTag(tag), RFRedditVersionFromTag(tag))];
-        message = [NSString stringWithFormat:@"You have %@. Download the new IPA from GitHub and sign it like before.",
-                                             installed];
+        message = [NSString stringWithFormat:@"You have %@. %@", installed, kRFHowToUpdate];
         break;
       case RFUpdateStatusUpToDate:
         title = @"You're up to date";
@@ -202,7 +210,8 @@ void RFCheckForUpdateNow(UIViewController *presenter, void (^finished)(void)) {
                          animated:YES
                        completion:^{
                          // Seen here, so the daily check doesn't tell them again.
-                         if (tag && alert.presentingViewController)
+                         // (Only when this alert is the one that says so: a failed check says nothing about it.)
+                         if (status == RFUpdateStatusAvailable && tag && alert.presentingViewController)
                            [NSUserDefaults.standardUserDefaults setObject:tag forKey:kAlertedKey];
                        }];
     if (finished) finished();

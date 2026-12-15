@@ -22,6 +22,8 @@ NSString *const kRFDebugMisses = @"misses";
 NSString *const kRFDebugErrors = @"errors";
 NSString *const kRFDebugDiscovered = @"discovered";
 NSString *const kRFDebugLastResolved = @"lastResolved";
+// The archive row: whether its latest answer was a failure, so one earlier success doesn't hide an outage.
+static NSString *const kRFDebugArchiveLastFailed = @"archiveLastFailed";
 NSString *const kRFDebugSeen = @"seen";
 NSString *const kRFDebugFailedJSON = @"failedJSON";
 NSString *const kRFDebugUnfiltered = @"unfiltered";
@@ -241,6 +243,20 @@ static const NSUInteger kRFMaxArrayProbe = 6; // array elements descended into
     record[kRFDebugMisses] = @(_archive[RFArchiveEventCommentsUnknown] + _archive[RFArchiveEventPostsUnknown]);
     record[kRFDebugErrors] = @(_archive[RFArchiveEventBusy] + _archive[RFArchiveEventLimited] + _archive[RFArchiveEventFailed] +
                                _archive[RFArchiveEventSkipped] + _archive[RFArchiveEventCommentsFailed] + _archive[RFArchiveEventPostsFailed]);
+    switch (event) {
+      case RFArchiveEventAnswered:
+      case RFArchiveEventCommentsFound:
+      case RFArchiveEventPostsFound: record[kRFDebugArchiveLastFailed] = @NO; break;
+      case RFArchiveEventBusy:
+      case RFArchiveEventLimited:
+      case RFArchiveEventFailed:
+      case RFArchiveEventSkipped:
+      case RFArchiveEventCommentsFailed:
+      case RFArchiveEventPostsFailed:
+        if (count) record[kRFDebugArchiveLastFailed] = @YES;
+        break;
+      default: break;
+    }
   });
 }
 
@@ -607,8 +623,9 @@ NSString *RFDebugStatus(NSDictionary *record, RFDebugLevel *level) {
     status = misses ? [NSString stringWithFormat:@"\u2717 %ld missing", (long)misses] : @"\u2713 Ready";
   } else if (RFIsRow(record, kRFArchiveRow)) {
     NSInteger errors = [record[kRFDebugErrors] integerValue];
-    result = misses ? RFDebugLevelBad : hits ? RFDebugLevelGood : RFDebugLevelNone;
-    status = misses ? @"\u2717 Not recognised" : hits ? @"\u2713 Working" : errors ? @"No answer" : @"Not checked";
+    BOOL lately = hits && [record[kRFDebugArchiveLastFailed] boolValue]; // worked, but not the last time
+    result = misses ? RFDebugLevelBad : hits && !lately ? RFDebugLevelGood : RFDebugLevelNone;
+    status = misses ? @"\u2717 Not recognised" : lately ? @"No answer lately" : hits ? @"\u2713 Working" : errors ? @"No answer" : @"Not checked";
   } else if (RFIsRow(record, kRFSettingsScrollRow)) {
     result = misses ? RFDebugLevelBad : hits ? RFDebugLevelGood : RFDebugLevelNone;
     status = misses ? [@"\u2717 " stringByAppendingFormat:@"%@ stuck", RFPlural(misses, @"drag", @"drags")]
@@ -645,6 +662,8 @@ NSString *RFDebugExplanation(NSDictionary *record) {
                   : @"Articles can open the way you chose in \"Article links\".";
   if (RFIsRow(record, kRFArchiveRow)) {
     if (misses) return @"Reddit no longer knows a lookup RedditFilter makes, so removed items on profiles can't come back. Please share the report.";
+    if (hits && [record[kRFDebugArchiveLastFailed] boolValue])
+      return @"It worked earlier, but Arctic Shift or Reddit hasn't answered lately, so removed items may not come back for now.";
     if (hits) return @"Removed posts and comments can come back from the archive.";
     if ([record[kRFDebugErrors] integerValue]) return @"Arctic Shift or Reddit didn't answer, so removed items may not come back for now.";
     return @"Turn on \"Show removed\" and open a removed comment to check this.";

@@ -1006,8 +1006,8 @@ static NSString *RFInfoText(NSInteger tag) {
     case RFDiagnostics:
       return @"If posts or ads come back, turn this on, use Reddit for a minute, then share the report.";
     case RFArchiveRestore:
-      return @"Sends Arctic Shift, a public archive of Reddit, the IDs of removed or deleted posts and comments you "
-             @"open, and the community of a deleted post. It shows the text if the archive saved it.";
+      return @"Sends Arctic Shift, a public archive of Reddit, the IDs of removed or deleted posts and comments as "
+             @"they load, and the community of a deleted post. It shows the text if the archive saved it.";
     case RFArchiveProfiles:
       return @"Shows archived posts and comments on hidden profiles and restores deleted ones on other profiles. "
              @"It sends Arctic Shift the usernames of the profiles you open, and the IDs of the posts their comments "
@@ -1112,6 +1112,15 @@ static void RFShowBackupAlert(UIViewController *controller, NSString *title, NSS
   RFPresentWhenFree(controller, alert, 30);
 }
 
+// "a", "a and b", "a, b and c".
+static NSString *RFBackupList(NSArray<NSString *> *items) {
+  if (items.count < 2) return items.firstObject ?: @"";
+  NSString *start = [[items subarrayWithRange:NSMakeRange(0, items.count - 1)] componentsJoinedByString:@", "];
+  return [NSString stringWithFormat:@"%@ and %@", start, items.lastObject];
+}
+
+static NSString *RFBackupReplacedList(RFBackupSummary *summary);
+
 static NSString *RFBackupSummaryMessage(RFBackupSummary *summary) {
   NSString *date = summary.exportedAt ? [NSDateFormatter localizedStringFromDate:summary.exportedAt
                                                                       dateStyle:NSDateFormatterMediumStyle
@@ -1123,9 +1132,48 @@ static NSString *RFBackupSummaryMessage(RFBackupSummary *summary) {
                                                   summary.keywordCount == 1 ? @"" : @"s"];
   NSString *hidden = [NSString stringWithFormat:@"%@ hidden item%@", RFStatsFormattedCount(summary.totalHidden),
                                                 summary.totalHidden == 1 ? @"" : @"s"];
-  return [NSString stringWithFormat:@"Backup from %@.\n\n%@, %@ and %@.\n\nThis replaces your current settings, "
-                                    @"keywords and stats.",
-                                    date, settings, keywords, hidden];
+  // Only what the file has: anything it leaves out stays as it is.
+  NSMutableArray *held = [NSMutableArray array];
+  if (summary.settingCount) [held addObject:settings];
+  if (summary.hasKeywords) [held addObject:keywords];
+  if (summary.hasStats) [held addObject:hidden];
+  NSMutableString *message = [NSMutableString stringWithFormat:@"Backup from %@.", date];
+  if (held.count) [message appendFormat:@"\n\n%@.", RFBackupList(held)];
+  // The settings in it change and the rest stay as they are; keywords and stats are replaced whole.
+  NSMutableArray *whole = [NSMutableArray array];
+  if (summary.hasKeywords) [whole addObject:@"keywords"];
+  if (summary.hasStats) [whole addObject:@"stats"];
+  if (summary.settingCount) [message appendString:@"\n\nOnly the settings in it change."];
+  if (whole.count) [message appendFormat:@"%@It replaces your current %@.", summary.settingCount ? @" " : @"\n\n", RFBackupList(whole)];
+  // Switches that contact another service, on after this backup when they're off now ("Profiles too" only
+  // counts with "Show removed").
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  BOOL (^before)(NSString *) = ^BOOL(NSString *key) { return [defaults boolForKey:key]; };
+  BOOL (^after)(NSString *) = ^BOOL(NSString *key) {
+    return summary.settings[key] ? summary.settings[key].boolValue : [defaults boolForKey:key];
+  };
+  NSMutableArray *turnedOn = [NSMutableArray array];
+  if (after(kRedditFilterArchiveRestore) && !before(kRedditFilterArchiveRestore))
+    [turnedOn addObject:@"\"Show removed\" (sends Arctic Shift the IDs of removed posts and comments)"];
+  if (after(kRedditFilterArchiveRestore) && after(kRedditFilterArchiveProfiles) &&
+      !(before(kRedditFilterArchiveRestore) && before(kRedditFilterArchiveProfiles)))
+    [turnedOn addObject:@"\"Profiles too\" (sends Arctic Shift the usernames of profiles you open)"];
+  if (after(kRedditFilterRedgifsDirect) && !before(kRedditFilterRedgifsDirect))
+    [turnedOn addObject:@"\"Play RedGIFs directly\" (sends RedGIFs the IDs of videos as they load)"];
+  if (after(kRedditFilterCheckUpdates) && !before(kRedditFilterCheckUpdates))
+    [turnedOn addObject:@"\"Check for updates\" (asks GitHub for the latest release)"];
+  if (turnedOn.count)
+    [message appendFormat:@"\n\nIt turns on %@.", RFBackupList(turnedOn)];
+  return message;
+}
+
+// What a backup replaces, for after it's imported: "settings, keywords and stats".
+static NSString *RFBackupReplacedList(RFBackupSummary *summary) {
+  NSMutableArray *replaced = [NSMutableArray array];
+  if (summary.settingCount) [replaced addObject:@"settings"];
+  if (summary.hasKeywords) [replaced addObject:@"keywords"];
+  if (summary.hasStats) [replaced addObject:@"stats"];
+  return RFBackupList(replaced);
 }
 
 // The table's top inset that matches the current Settings header: 20 pt below the navigation bar.
@@ -1307,16 +1355,24 @@ static void RFKeepTableInSheet(UITableView *table) {
                       error.localizedDescription ?: @"This file isn't a RedditFilter backup.");
     return;
   }
+  if (!summary.settingCount && !summary.hasKeywords && !summary.hasStats) {
+    RFShowBackupAlert(self, @"Nothing to import", @"This backup has no settings, keywords or stats for this version.");
+    return;
+  }
 
-  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Import settings?"
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Import backup?"
                                                                  message:RFBackupSummaryMessage(summary)
                                                           preferredStyle:UIAlertControllerStyleAlert];
   [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
   __weak typeof(self) weakSelf = self;
-  [alert addAction:[UIAlertAction actionWithTitle:@"Replace"
+  [alert addAction:[UIAlertAction actionWithTitle:@"Import"
                                             style:UIAlertActionStyleDestructive
                                           handler:^(UIAlertAction *action) {
                                             NSError *applyError = nil;
+                                            // These only take effect after a restart, as when changed by hand.
+                                            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+                                            BOOL sortBefore = [defaults boolForKey:kRedditFilterFollowingSort],
+                                                 viewerBefore = [defaults boolForKey:kRedditFilterClassicCommentViewer];
                                             if (!RFBackupApply(summary, NSUserDefaults.standardUserDefaults,
                                                                &applyError)) {
                                               RFShowBackupAlert(weakSelf, @"Couldn't import that backup",
@@ -1327,9 +1383,12 @@ static void RFKeepTableInSheet(UITableView *table) {
                                             [weakSelf.tableView reloadData];
                                             // Same treatment as turning Promoted on by hand.
                                             BOOL restart = RFCleanCachedExperiments();
+                                            restart |= sortBefore != [defaults boolForKey:kRedditFilterFollowingSort] ||
+                                                       viewerBefore != [defaults boolForKey:kRedditFilterClassicCommentViewer];
                                             UIAlertController *done = [UIAlertController
-                                                alertControllerWithTitle:@"Settings imported"
-                                                                 message:@"Your settings, keywords and stats have been replaced."
+                                                alertControllerWithTitle:@"Backup imported"
+                                                                 message:[NSString stringWithFormat:@"Your %@ have been updated.",
+                                                                                                    RFBackupReplacedList(summary)]
                                                           preferredStyle:UIAlertControllerStyleAlert];
                                             [done addAction:[UIAlertAction
                                                                 actionWithTitle:@"OK"

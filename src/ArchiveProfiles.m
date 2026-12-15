@@ -489,8 +489,8 @@ NSSet<NSString *> *RFArchiveGonePosts(NSData *details, NSArray<NSString *> *cand
     // Removed, or deleted: on its author's own profile, a post without an author is one they deleted.
     // Anything else was left out for another reason (a filter, or its author hiding it). So is a post
     // missing from the answer, which can be one Reddit won't show here, such as an NSFW one.
-    if ([post[@"removedByCategory"] isKindOfClass:NSString.class] ||
-        (![post[@"authorInfo"] isKindOfClass:NSDictionary.class] && ![errored containsIndex:i]))
+    if ([post[@"removedByCategory"] isKindOfClass:NSString.class] || [post[@"__typename"] isEqual:@"DeletedSubredditPost"] ||
+        (post[@"authorInfo"] == NSNull.null && ![errored containsIndex:i]))
       [gone addObject:name];
   }
   // Reddit leaves some removed posts out of its answer altogether: those count when the archive saw

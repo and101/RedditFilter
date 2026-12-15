@@ -112,6 +112,9 @@ static NSString *RFRestoreDirectory(void) {
 }
 static NSString *RFRestorePath(NSString *file) { return [RFRestoreDirectory() stringByAppendingPathComponent:file]; }
 
+// A saved flag: YES only for a number that says so (a damaged file can hold anything).
+static BOOL RFSavedYes(id value) { return [value isKindOfClass:NSNumber.class] && [value boolValue]; }
+
 static NSDictionary *RFReadJSON(NSString *file) {
   NSData *data = [NSData dataWithContentsOfFile:RFRestorePath(file)];
   id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
@@ -411,8 +414,8 @@ static void RFNoteLaunchSession(UISceneSession *session) {
                       gSnapshotAtLaunch.timeIntervalSince1970 >= leftAt.doubleValue - 2;
   gSignals = [NSString stringWithFormat:@"snapshot %@ · %@ session", snapshotKept ? @"kept" : @"gone",
                                         gSameSession ? @"same" : @"new"];
-  if (!gLastSession) gLastClose = RFLastCloseUnknown;
-  else if (![gLastSession[@"background"] boolValue]) gLastClose = RFLastCloseInForeground;
+  if (!gLastSession || ![gLastSession[@"background"] isKindOfClass:NSNumber.class]) gLastClose = RFLastCloseUnknown; // none, or damaged
+  else if (!RFSavedYes(gLastSession[@"background"])) gLastClose = RFLastCloseInForeground;
   else gLastClose = snapshotKept ? RFLastCloseByIOS : RFLastCloseSwipedAway;
 }
 
@@ -452,9 +455,25 @@ NSString *RFLastCloseDescription(BOOL forReport) {
 
 BOOL RFScreenRestoreWantsComments(void) { return gRestoreScreens && RFFeedCacheEnabled(); }
 
-// Notes a post's comments (as handed to the app) for the account that asked for them.
-static void RFRecordComments(NSString *post, NSArray *rows, BOOL truncated, NSString *account, NSString *focus) {
+// Bumped (under gRowsLock) whenever the comments are forgotten.
+static unsigned gCommentsGeneration;
+
+unsigned RFScreenRestoreCommentsGeneration(void) {
   os_unfair_lock_lock(&gRowsLock);
+  unsigned generation = gCommentsGeneration;
+  os_unfair_lock_unlock(&gRowsLock);
+  return generation;
+}
+
+// Notes a post's comments (as handed to the app) for the account that asked for them. NO (nothing noted)
+// for a page asked for before the comments were last forgotten.
+static BOOL RFRecordComments(NSString *post, NSArray *rows, BOOL truncated, NSString *account, NSString *focus,
+                             unsigned generation) {
+  os_unfair_lock_lock(&gRowsLock);
+  if (generation != gCommentsGeneration) {
+    os_unfair_lock_unlock(&gRowsLock);
+    return NO;
+  }
   // Another account's comments for this post (a late answer from before a switch): start it again.
   if (account && gCommentAccounts[post] && ![gCommentAccounts[post] isEqualToString:account]) {
     [gCommentRows removeObjectForKey:post];
@@ -465,7 +484,7 @@ static void RFRecordComments(NSString *post, NSArray *rows, BOOL truncated, NSSt
   // Only the first few after all of them would lose the rest.
   if (truncated && gCommentRows[post] && ![gTruncatedPosts containsObject:post]) {
     os_unfair_lock_unlock(&gRowsLock);
-    return;
+    return YES;
   }
   if (truncated) [gTruncatedPosts addObject:post];
   else [gTruncatedPosts removeObject:post];
@@ -485,6 +504,7 @@ static void RFRecordComments(NSString *post, NSArray *rows, BOOL truncated, NSSt
     [gCommentPosts removeObjectAtIndex:0];
   }
   os_unfair_lock_unlock(&gRowsLock);
+  return YES;
 }
 
 // The variables of a comments request for a post, and the cursor of the "more" row it opens ("N more
@@ -502,9 +522,9 @@ static NSDictionary *RFCommentVariables(NSURLRequest *request, NSString **opens)
 
 // Comments Reddit opened in a post already noted: they go in place of the row they open, so a place in
 // them can be saved too.
-static void RFRecordOpenedComments(NSString *post, NSString *cursor, NSArray *opened, NSString *account) {
+static void RFRecordOpenedComments(NSString *post, NSString *cursor, NSArray *opened, NSString *account, unsigned generation) {
   os_unfair_lock_lock(&gRowsLock);
-  NSArray *rows = gCommentRows[post];
+  NSArray *rows = generation == gCommentsGeneration ? gCommentRows[post] : nil;
   BOOL sameAccount = !account || !gCommentAccounts[post] || [gCommentAccounts[post] isEqualToString:account];
   NSArray *merged = rows && sameAccount ? RFMergeCommentRows(rows, cursor, opened) : nil;
   if (merged) {
@@ -542,13 +562,13 @@ static BOOL RFNotePostFocus(NSString *post, id focus) {
   return NO;
 }
 
-NSData *RFScreenRestoreCommentsPage(NSURLRequest *request, NSData *page) {
+NSData *RFScreenRestoreCommentsPage(NSURLRequest *request, NSData *page, unsigned generation) {
   NSString *opens = nil;
   NSDictionary *variables = RFCommentVariables(request, &opens);
   if (!variables || RFFeedCacheRequestIsIncognito(request)) return nil;
   NSArray *rows = RFCommentRows(page);
   if (opens) {
-    if (rows) RFRecordOpenedComments(variables[@"id"], opens, rows, RFFeedAccount(request));
+    if (rows) RFRecordOpenedComments(variables[@"id"], opens, rows, RFFeedAccount(request), generation);
     return nil;
   }
   // Reddit first asks for the first few comments (isTruncatedFetch), and for all of them once you get
@@ -558,9 +578,10 @@ NSData *RFScreenRestoreCommentsPage(NSURLRequest *request, NSData *page) {
   NSString *focus = [focusContext isKindOfClass:NSDictionary.class] ? focusContext[@"commentId"] : nil;
   BOOL focused = [focus isKindOfClass:NSString.class] && [focus hasPrefix:@"t1_"] && RFIsLinkName([focus substringFromIndex:3], 1, 20, NO);
   if (!rows) return nil;
-  RFRecordComments(variables[@"id"], rows,
-                   [variables[@"isTruncatedFetch"] isKindOfClass:NSNumber.class] && [variables[@"isTruncatedFetch"] boolValue],
-                   RFFeedAccount(request), focused ? focus : nil);
+  if (!RFRecordComments(variables[@"id"], rows,
+                        [variables[@"isTruncatedFetch"] isKindOfClass:NSNumber.class] && [variables[@"isTruncatedFetch"] boolValue],
+                        RFFeedAccount(request), focused ? focus : nil, generation))
+    return nil; // from before the comments were forgotten: its focus is out of date too
   // The same post can be open more than once (from the Inbox at a reply, and from Home): the post screen
   // that asked keeps its own.
   NSString *post = variables[@"id"];
@@ -670,6 +691,7 @@ static NSArray<NSDictionary *> *RFKnownSearchPosts(void) {
 // Forgets every post's comments (another account, incognito, or the comment filters changed). Searches stay.
 void RFScreenRestoreForgetComments(void) {
   os_unfair_lock_lock(&gRowsLock);
+  gCommentsGeneration++;
   [gCommentRows removeAllObjects];
   [gCommentFocus removeAllObjects];
   [gCommentPosts removeAllObjects];
@@ -869,7 +891,7 @@ static NSDictionary *RFCommentPosition(UIViewController *post, NSString *postId)
     NSUInteger row = RFRowOfCommentCell(rows, cell, flat - 1);
     NSString *comment = row == NSNotFound ? nil : rows[row][@"id"];
     if (comment)
-      return [rows[row][@"inReplies"] boolValue] ? @{@"comment" : comment, @"offset" : @(offset), @"inReplies" : @YES}
+      return RFSavedYes(rows[row][@"inReplies"]) ? @{@"comment" : comment, @"offset" : @(offset), @"inReplies" : @YES}
                                                  : @{@"comment" : comment, @"offset" : @(offset)};
   }
   // Past the end of the comments (only the posts Reddit lists after them on screen): the last comment.
@@ -878,7 +900,7 @@ static NSDictionary *RFCommentPosition(UIViewController *post, NSString *postId)
     if ([NSStringFromClass(cell.class) containsString:@"FeedStackSliceViewModel"]) pastComments = YES; // hidden or not
   for (NSDictionary *row in pastComments ? rows.reverseObjectEnumerator : @[].objectEnumerator)
     if (row[@"id"])
-      return [row[@"inReplies"] boolValue] ? @{@"comment" : row[@"id"], @"offset" : @0, @"inReplies" : @YES}
+      return RFSavedYes(row[@"inReplies"]) ? @{@"comment" : row[@"id"], @"offset" : @0, @"inReplies" : @YES}
                                            : @{@"comment" : row[@"id"], @"offset" : @0};
   return nil;
 }
@@ -1554,10 +1576,10 @@ static void RFJumpTick(void) {
   // Not among the post's comments: in replies you'd opened, Reddit's link to it (the post can't open them
   // again); in a later page, the post is taken down until Reddit loads it (RFScrollComments).
   if (RFCanJumpByLink(gJumpPlan) && RFCommentNotLoaded(gJumpPlan) &&
-      ([gJumpPlan[@"inReplies"] boolValue] || !RFCommentRowsHaveNextPage(RFRowsForPost(gJumpPlan[@"id"]))))
+      (RFSavedYes(gJumpPlan[@"inReplies"]) || !RFCommentRowsHaveNextPage(RFRowsForPost(gJumpPlan[@"id"]))))
     return RFJumpByLink(gJumpPlan);
   // Longer when it may take a few pages to get there.
-  if (!RFScrollComments(post, gJumpPlan) && -[gJumpStart timeIntervalSinceNow] < ([gJumpPlan[@"inReplies"] boolValue] ? 15 : 30)) return;
+  if (!RFScrollComments(post, gJumpPlan) && -[gJumpStart timeIntervalSinceNow] < (RFSavedYes(gJumpPlan[@"inReplies"]) ? 15 : 30)) return;
   scrolledYourself = scrolledYourself || list.isDecelerating;
   // Not found: back to where it started (unless you've taken over).
   if (!gJumpFound && gProbeList && !scrolledYourself)
@@ -1965,7 +1987,7 @@ static BOOL RFScrollComments(UIViewController *post, NSDictionary *plan) {
   // so the list is taken down to the end of them (under the cover); otherwise it's gone (or too far down).
   if (target == NSNotFound) {
     // Or the first pages only: Reddit loads the next as the end is reached.
-    if (RFRowsTruncated(postId) || (gJumping && ![plan[@"inReplies"] boolValue] && RFCommentRowsHaveNextPage(rows))) {
+    if (RFRowsTruncated(postId) || (gJumping && !RFSavedYes(plan[@"inReplies"]) && RFCommentRowsHaveNextPage(rows))) {
       RFScrollToEnd(list, 1);
       return NO;
     }
@@ -2583,7 +2605,7 @@ void RFSetRestoreScreens(BOOL restore) {
                   usingBlock:^(NSNotification *note) {
                     RFStopRestoring(note.object ? @"stopped (account changed)" : @"stopped (incognito)");
                     RFForgetScreens();
-                    RFScreenRestoreForgetComments();
+                    // (The comments were forgotten already, as the request that showed the change was made.)
                     RFForgetSearches();
                   }];
 }

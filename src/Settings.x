@@ -57,6 +57,23 @@ static NSString *const kRFSidebarButtonID = @"reddit_community__community_drawer
   press.minimumPressDuration = 0.4;
   press.delegate = handler;
   [button addGestureRecognizer:press];
+  // The same for VoiceOver and Switch Control, which can't hold the button: an action on it.
+  if (![button.accessibilityIdentifier isEqualToString:kRFSidebarButtonID]) return;
+  for (UIAccessibilityCustomAction *action in button.accessibilityCustomActions)
+    if ([action.name isEqualToString:@"Open RedditFilter"]) return;
+  __weak UIView *weakButton = button;
+  UIAccessibilityCustomAction *open =
+      [[UIAccessibilityCustomAction alloc] initWithName:@"Open RedditFilter"
+                                          actionHandler:^BOOL(UIAccessibilityCustomAction *action) {
+                                            UIResponder *responder = weakButton;
+                                            while (responder && ![responder isKindOfClass:UIViewController.class])
+                                              responder = responder.nextResponder;
+                                            UIViewController *controller = (UIViewController *)responder;
+                                            if (!controller || controller.presentedViewController) return NO;
+                                            [controller openRedditFilterFromNav];
+                                            return YES;
+                                          }];
+  button.accessibilityCustomActions = [(button.accessibilityCustomActions ?: @[]) arrayByAddingObject:open];
 }
 
 %end

@@ -24,7 +24,8 @@ void RFProfileCommentsNoteRequest(void) {}
 void RFSetRestoreScreens(BOOL restore) {}
 void RFSetRestoreOptions(BOOL afterSwipe, NSInteger hours) {}
 BOOL RFScreenRestoreWantsComments(void) { return NO; }
-NSData *RFScreenRestoreCommentsPage(NSURLRequest *request, NSData *page) { return nil; }
+NSData *RFScreenRestoreCommentsPage(NSURLRequest *request, NSData *page, unsigned generation) { return nil; }
+unsigned RFScreenRestoreCommentsGeneration(void) { return 0; }
 NSData *RFScreenRestoreSearchPage(NSURLRequest *request, NSData *page, unsigned generation, unsigned long long order) { return nil; }
 unsigned long long RFScreenRestoreNextSearchOrder(void) { return 0; }
 unsigned RFScreenRestoreSearchGeneration(void) { return 0; }
@@ -91,6 +92,7 @@ NSData *RFArchiveCommentsWithRecovered(NSData *data, NSData *recovered) { return
 // Browser login lives in LoginHelper.x, which isn't part of this test.
 NSString *RFPendingWebSession(void) { return nil; }
 void RFClearPendingWebSession(void) {}
+BOOL RFIsBrowserLoginPassword(NSString *password) { return NO; }
 
 // The browser sheet for the app's own login (sideloaded builds): counts how often it's asked and
 // answers with gBrowserSession, as the sheet does, on the main queue.

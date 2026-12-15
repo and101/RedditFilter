@@ -28,6 +28,12 @@ NSData *RFBackupExport(NSUserDefaults *defaults);
 @property(nonatomic, readonly) NSUInteger settingCount;
 @property(nonatomic, readonly) NSUInteger keywordCount;
 @property(nonatomic, readonly) unsigned long long totalHidden;
+// Whether the file has a keywords list or stats at all (an older or hand-made one may not): what it
+// leaves out stays as it is.
+@property(nonatomic, readonly) BOOL hasKeywords;
+@property(nonatomic, readonly) BOOL hasStats;
+// The settings it sets, by key.
+@property(nonatomic, readonly, copy) NSDictionary<NSString *, NSNumber *> *settings;
 @end
 
 #ifdef __cplusplus

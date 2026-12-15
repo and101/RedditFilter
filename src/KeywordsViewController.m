@@ -40,7 +40,9 @@ typedef NS_ENUM(NSInteger, RFKeywordSection) { RFKeywordSectionOptions, RFKeywor
   field.autocapitalizationType = UITextAutocapitalizationTypeNone;
   field.autocorrectionType = UITextAutocorrectionTypeNo;
   field.clearButtonMode = UITextFieldViewModeWhileEditing;
-  field.font = [UIFont systemFontOfSize:16.0];
+  field.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+  field.adjustsFontForContentSizeCategory = YES;
+  field.accessibilityLabel = @"New keyword";
   field.delegate = self;
   [field addTarget:self action:@selector(updateAddButton) forControlEvents:UIControlEventEditingChanged];
   RFApplySettingsTheme(field, @selector(setTextColor:), @selector(bodyTextColor));
@@ -80,19 +82,46 @@ typedef NS_ENUM(NSInteger, RFKeywordSection) { RFKeywordSectionOptions, RFKeywor
 // Adds what's in the text field. Commas separate several keywords.
 - (void)addFromField {
   NSMutableArray<NSString *> *added = [NSMutableArray array];
+  NSUInteger existing = NSNotFound; // the first one typed that's already in the list
   for (NSString *part in [self.field.text componentsSeparatedByString:@","]) {
     // Trim, and turn runs of spaces into one.
     NSArray *words = [[part componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
         filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
     NSString *keyword = [words componentsJoinedByString:@" "];
-    if (!keyword.length || [self indexOfKeyword:keyword inArray:self.keywords] != NSNotFound ||
-        [self indexOfKeyword:keyword inArray:added] != NSNotFound)
+    NSUInteger index = keyword.length ? [self indexOfKeyword:keyword inArray:self.keywords] : NSNotFound;
+    if (index != NSNotFound && existing == NSNotFound) existing = index;
+    if (!keyword.length || index != NSNotFound || [self indexOfKeyword:keyword inArray:added] != NSNotFound)
       continue;
     [added addObject:keyword];
   }
   self.field.text = nil;
   [self updateAddButton];
-  if (!added.count) return;
+  if (!added.count) {
+    // Only ones already there: show where, rather than doing nothing.
+    if (existing == NSNotFound) return;
+    NSIndexPath *path = [NSIndexPath indexPathForRow:existing inSection:RFKeywordSectionList];
+    [self.tableView scrollToRowAtIndexPath:path atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+    // A brief tint (the rows have no selection style), once it's scrolled to. Found again by its text,
+    // in case the list changed meanwhile.
+    NSString *keyword = self.keywords[existing];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      NSUInteger index = [self.keywords indexOfObject:keyword];
+      if (index == NSNotFound) return;
+      UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:index inSection:RFKeywordSectionList]];
+      UIColor *original = cell.contentView.backgroundColor;
+      [UIView animateWithDuration:0.2
+          animations:^{
+            cell.contentView.backgroundColor = UIColor.systemFillColor;
+          }
+          completion:^(BOOL finished) {
+            [UIView animateWithDuration:0.6 delay:0.4 options:0 animations:^{
+              cell.contentView.backgroundColor = original;
+            } completion:nil];
+          }];
+    });
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, @"Already in your keywords");
+    return;
+  }
 
   BOOL wasEmpty = self.keywords.count == 0;
   // Newest first, in the order they were typed.

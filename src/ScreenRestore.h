@@ -18,7 +18,10 @@ void RFSetRestoreOptions(BOOL afterSwipe, NSInteger hours);
 BOOL RFScreenRestoreWantsComments(void);
 // Takes a post's comments (PostInfoByIdComments) as they're handed to the app, to note where you are in
 // them. Always returns nil.
-NSData *RFScreenRestoreCommentsPage(NSURLRequest *request, NSData *page);
+// generation is RFScreenRestoreCommentsGeneration() as the page was asked for: a page from before the
+// comments were forgotten (filters changed, another account) isn't noted.
+NSData *RFScreenRestoreCommentsPage(NSURLRequest *request, NSData *page, unsigned generation);
+unsigned RFScreenRestoreCommentsGeneration(void);
 // Takes a search's results (SearchDynamic) as they're handed to the app, so a post opened from them in the
 // full-screen viewer can be named. Always returns nil.
 // `generation` is RFScreenRestoreSearchGeneration() as the request was made: an answer from before the

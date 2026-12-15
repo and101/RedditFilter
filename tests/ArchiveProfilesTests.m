@@ -171,6 +171,10 @@ int main(void) {
     Check([gone isEqual:([NSSet setWithArray:@[ @"t3_removed", @"t3_deleted", @"t3_between" ]])],
           [NSString stringWithFormat:@"Count removed, deleted and archive-marked posts as gone, not live or unknown ones: %@", gone]);
     Check(RFArchiveGonePosts(nil, candidates, archived).count == 0, @"Count nothing as gone without an answer");
+    NSData *noAuthorField = JSON(@{@"data" : @{@"postsInfoByIds" : @[
+      @{@"id" : @"t3_live"}, @{@"__typename" : @"DeletedSubredditPost", @"id" : @"t3_stub"} ]}});
+    Check([RFArchiveGonePosts(noAuthorField, @[ @"t3_live", @"t3_stub" ], @[]) isEqual:[NSSet setWithObject:@"t3_stub"]],
+          @"A post without an author field (not asked for) isn't gone, but a deleted one is");
     NSData *cards = RFArchiveProfilePostsAnswer(nil, @[ archived[0], archived[2] ], NO, nil);
     NSData *withRecovered = RFArchiveProfileWithRecovered(page, cards);
     NSArray *order = [RFProfileEdgesForTest(withRecovered) valueForKeyPath:@"node.groupId"];

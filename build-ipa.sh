@@ -64,11 +64,13 @@ fi
 # theos-jailed ships an Intel-only insert_dylib, so build one for this Mac.
 step "Checking insert_dylib"
 INSERT_DYLIB=$TOOLS/insert_dylib
-if [ ! -x "$INSERT_DYLIB" ]; then
+# Rebuilt when the pinned commit changes (the stamp says which one the cached build is from).
+if [ ! -x "$INSERT_DYLIB" ] || [ "$(cat "$INSERT_DYLIB.commit" 2>/dev/null)" != "$INSERT_DYLIB_COMMIT" ]; then
   rm -rf "$TOOLS/insert_dylib-src"
   git clone -q https://github.com/Tyilo/insert_dylib.git "$TOOLS/insert_dylib-src"
   git -C "$TOOLS/insert_dylib-src" checkout -q "$INSERT_DYLIB_COMMIT"
   clang -O2 -o "$INSERT_DYLIB" "$TOOLS/insert_dylib-src/insert_dylib/main.c"
+  echo "$INSERT_DYLIB_COMMIT" >"$INSERT_DYLIB.commit"
 fi
 
 CHECK=$(mktemp -d)
@@ -78,13 +80,16 @@ APP_DIR=$(grep -oE '^Payload/[^/]+\.app/' "$CHECK/files" | sort -u | head -1)
 unzip -p "$IPA" "${APP_DIR}Info.plist" >"$CHECK/Info.plist"
 APP_VERSION=$(plutil -extract CFBundleShortVersionString raw -o - "$CHECK/Info.plist")
 unzip -p "$IPA" "$APP_DIR$(plutil -extract CFBundleExecutable raw -o - "$CHECK/Info.plist")" >"$CHECK/binary"
-otool -l "$CHECK/binary" | grep -q 'cryptid 1' && fail "the IPA is encrypted; use a decrypted IPA"
+otool -l "$CHECK/binary" >"$CHECK/load-commands" || fail "couldn't read the app's binary in the IPA"
+grep -q 'cryptid 1' "$CHECK/load-commands" && fail "the IPA is encrypted; use a decrypted IPA"
 
 step "Building RedditFilter for Reddit $APP_VERSION"
+OUTPUT=packages/RedditFilter_$APP_VERSION-$(grep -E '^PACKAGE_VERSION = ' Makefile | cut -d' ' -f3).ipa
+[ -e "$OUTPUT" ] && [ "$IPA" -ef "$OUTPUT" ] && fail "the input IPA is where the build writes its output; use Reddit's IPA"
+rm -f "$OUTPUT" # so an IPA from an earlier build can't pass for this one
 make clean >/dev/null
 make package FINALPACKAGE=1 SIDELOADED=1 IPA="$IPA" APP_VERSION="$APP_VERSION" INSERT_DYLIB="$INSERT_DYLIB"
 
-OUTPUT=packages/RedditFilter_$APP_VERSION-$(grep -E '^PACKAGE_VERSION = ' Makefile | cut -d' ' -f3).ipa
 [ -f "$OUTPUT" ] || fail "the build didn't produce $OUTPUT"
 unzip -Z1 "$OUTPUT" >"$CHECK/output-files"
 
