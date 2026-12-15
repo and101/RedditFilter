@@ -36,7 +36,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFUpdates, RFDirect, RFSD, RFMobileSD, RFAutoMod, RFDiagnostics,
   RFSwipe, RFLeft, RFRight, RFHaptics, RFTap, RFKeepFeed, RFRestoreScreens, RFRestoreAfterSwipe,
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
-  RFGamesTab, RFCommunitiesTab, RFBananaCounter, RFTranslations,
+  RFGamesTab, RFCommunitiesTab, RFBananaCounter, RFNotificationsPrompt, RFTranslations,
   RFSideMenuGames, RFSideMenuResources, RFSideMenuRedditPro, RFSideMenuRecent, RFRedgifsCount,
 };
 static const RFToggleRow kToggleRows[] = {
@@ -115,6 +115,8 @@ static const RFToggleRow kToggleRows[] = {
      @"rpl3/communities,rpl3/community,icon_community", YES},
     {kRedditFilterBananaCounter, @"Banana Counter", @"Count posts in the Dynamic Island",
      @"rpl3/banana,rpl3/banana-fill", YES},
+    {kRedditFilterNotificationsPrompt, @"Notifications prompt", @"Show Reddit's prompt to turn on notifications",
+     @"rpl3/notifications,rpl3/notificationsOff", YES},
     {kRedditFilterTranslations, @"Translations", @"Let Reddit translate posts and comments", @"rpl3/translate", YES},
     {kRedditFilterSideMenuGames, @"Games on Reddit", @"Show it in the side menu", @"rpl3/gameController,icon_controller", YES},
     {kRedditFilterSideMenuResources, @"Resources", @"Show it in the side menu", @"rpl3/openBook", YES},
@@ -610,7 +612,7 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
     case RFSectionFilters: return @[@(RFPromoted), @(RFRecommended), @(RFNSFW), @(RFVideos), @(RFExtraCards)];
     case RFSectionAppearance:
       return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab), @(RFCommunitiesTab),
-               @(RFBananaCounter), @(RFTranslations)]; // then Article links
+               @(RFBananaCounter), @(RFNotificationsPrompt), @(RFTranslations)]; // then Article links
     case RFSectionSwipe: return @[@(RFSwipe), @(RFLeft), @(RFRight), @(RFTap)];
     case RFSectionCollapse: return @[@(RFAutoMod)];
     case RFSectionFeed: return @[@(RFKeepFeed), @(RFRestoreScreens)];
@@ -960,6 +962,10 @@ static NSString *RFInfoText(NSInteger tag) {
       return @"Reddit's \"Banana Counter\" shows how many posts you've viewed on the Lock Screen and in the "
              @"Dynamic Island. Turn this off to stop it. This also turns it off in Reddit's own settings, and one "
              @"already showing goes the next time you leave Reddit.";
+    case RFNotificationsPrompt:
+      return @"Reddit shows its own screen asking to turn on notifications before iOS asks. Turn this off to stop "
+             @"it showing. You can still turn notifications on in Reddit's settings. If Reddit asks on every launch, "
+             @"such as under LiveContainer, turn this off.";
     case RFTranslations:
       return @"Reddit can show posts and comments machine-translated into your app language. Turn this off to "
              @"always see them as they were written. Posts already loaded stay as they are until you refresh.";

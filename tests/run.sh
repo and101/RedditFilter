@@ -16,6 +16,10 @@ xcrun --sdk macosx clang -fobjc-arc -framework Foundation -Isrc \
 "$test_dir/RFBackupTests"
 
 xcrun --sdk macosx clang -fobjc-arc -framework Foundation -Isrc \
+  src/NotificationsPrompt.m tests/NotificationsPromptTests.m -o "$test_dir/NotificationsPromptTests"
+"$test_dir/NotificationsPromptTests"
+
+xcrun --sdk macosx clang -fobjc-arc -framework Foundation -Isrc \
   src/FeedCache.m tests/FeedCacheTests.m -o "$test_dir/FeedCacheTests"
 "$test_dir/FeedCacheTests"
 

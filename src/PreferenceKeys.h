@@ -23,6 +23,7 @@
 #define kRedditFilterGamesTab @"kRedditFilterGamesTab" // hide the Games tab in the tab bar
 #define kRedditFilterCommunitiesTab @"kRedditFilterCommunitiesTab" // hide the Communities tab in the tab bar
 #define kRedditFilterBananaCounter @"kRedditFilterBananaCounter" // stop Reddit's Banana Counter Live Activity
+#define kRedditFilterNotificationsPrompt @"kRedditFilterNotificationsPrompt" // hide Reddit's prompt asking to turn on notifications
 #define kRedditFilterTranslations @"kRedditFilterTranslations" // ask Reddit not to machine-translate posts and comments
 #define kRedditFilterSideMenuRecent @"kRedditFilterSideMenuRecent" // hide "Recently visited" in the side menu
 #define kRedditFilterSideMenuGames @"kRedditFilterSideMenuGames" // hide "Games on Reddit" in the side menu

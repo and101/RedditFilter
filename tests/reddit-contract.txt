@@ -181,6 +181,12 @@ CommunityDrawerViewSection
 gamesOnReddit
 redditPro
 
+# Notifications prompt (NotificationsPrompt.x): Reddit's own screen asking to turn notifications on
+# and its "Not now" action
+_TtC45Notifications_NotificationsPrompting_Internal31RequestPermissionViewController
+Notifications_NotificationsPrompting_Internal.RequestPermissionViewController
+cancelButtonAction
+
 [legacy]
 # Before Reddit 2026.46
 _TtC14Video_FBP_Impl29FBPArticleLinkConsumptionView

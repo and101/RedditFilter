@@ -23,6 +23,7 @@
 #import "SavedPosts.h"
 #import "ArchiveRestore.h"
 #import "ArchiveProfiles.h"
+#import "NotificationsPrompt.h"
 
 #pragma mark - Preferences
 
@@ -60,6 +61,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
   prefs.gamesTab = [defaults boolForKey:kRedditFilterGamesTab];
   prefs.bananaCounter = [defaults boolForKey:kRedditFilterBananaCounter];
+  prefs.notificationsPrompt = [defaults boolForKey:kRedditFilterNotificationsPrompt];
   prefs.communitiesTab = [defaults boolForKey:kRedditFilterCommunitiesTab];
   prefs.noTranslations = [defaults boolForKey:kRedditFilterTranslations];
   // Hidden during a session, Reddit can save the filtered answer before the next launch.
@@ -96,6 +98,7 @@ extern "C" void RFReloadPreferences(void) {
                        [defaults boolForKey:kRedditFilterColoredCommentsApollo]);
   RFSetHideLinkPanel([defaults boolForKey:kRedditFilterHideLinkPanel]);
   RFSetHideRefreshPill([defaults boolForKey:kRedditFilterRefreshPill]);
+  RFSetHideNotificationsPrompt(prefs.notificationsPrompt);
   RFSetStartOnFollowing([defaults boolForKey:kRedditFilterStartOnFollowing]);
   RFSetHidePostPageFeed(prefs.recommended); // "From your feed" below a post's comments
   RFSetKeepFeedPosition([defaults boolForKey:kRedditFilterKeepFeedPosition]);
@@ -1531,6 +1534,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterClassicCommentViewer : @NO,
     kRedditFilterGamesTab : @NO,
     kRedditFilterBananaCounter : @NO,
+    kRedditFilterNotificationsPrompt : @NO,
     kRedditFilterCommunitiesTab : @NO,
     kRedditFilterTranslations : @NO,
     kRedditFilterSideMenuRecent : @NO,

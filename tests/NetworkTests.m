@@ -13,6 +13,7 @@
 // LinkPanel.x hooks Reddit's player, which isn't part of this test.
 void RFSetHideLinkPanel(BOOL hide) {}
 void RFSetHideRefreshPill(BOOL hide) {}
+void RFSetHideNotificationsPrompt(BOOL hide) {}
 void RFSetStartOnFollowing(BOOL start) {}
 NSString *RFFollowingAddedSort(NSString **time) { return nil; }
 // FeedPosition.x hooks Reddit's scene delegate, which isn't part of this test.

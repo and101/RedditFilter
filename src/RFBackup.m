@@ -59,6 +59,7 @@ static NSString *const kRFBackupSettingKeys[] = {
     kRedditFilterGamesTab,
     kRedditFilterCommunitiesTab,
     kRedditFilterBananaCounter,
+    kRedditFilterNotificationsPrompt,
     kRedditFilterTranslations,
     kRedditFilterSideMenuRecent,
     kRedditFilterSideMenuGames,
