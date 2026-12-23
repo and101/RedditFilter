@@ -1107,8 +1107,38 @@ static BOOL RFArchiveShouldWait(NSHTTPURLResponse *http) {
   return http.statusCode == 429 || http.statusCode >= 500;
 }
 
-// How a request to the archive went, for Diagnostics.
+NSNotificationName const RFArchiveStatusDidChangeNotification = @"RFArchiveStatusDidChange";
+static RFArchiveStatus gRFArchiveStatus;
+
+RFArchiveStatus RFArchiveCurrentStatus(void) {
+  @synchronized(RFArchiveCache()) {
+    return gRFArchiveStatus;
+  }
+}
+
+RFArchiveStatus RFArchiveStatusAfter(RFArchiveStatus previous, NSInteger httpStatus, NSError *error, BOOL answered) {
+  if (answered) return RFArchiveStatusAnswering;
+  if (error) {
+    // Only the errors that are about the archive, not this device's connection.
+    BOOL archive = [error.domain isEqualToString:NSURLErrorDomain] &&
+                   (error.code == NSURLErrorTimedOut || error.code == NSURLErrorCannotConnectToHost || error.code == NSURLErrorBadServerResponse);
+    return archive ? RFArchiveStatusNotAnswering : previous;
+  }
+  return httpStatus == 422 || httpStatus == 429 ? RFArchiveStatusAnswering : RFArchiveStatusNotAnswering;
+}
+
+// How a request to the archive went, for its status in the settings and for Diagnostics.
 static void RFArchiveNoteAnswer(NSHTTPURLResponse *http, NSError *error, BOOL answered) {
+  BOOL changed;
+  @synchronized(RFArchiveCache()) {
+    RFArchiveStatus status = RFArchiveStatusAfter(gRFArchiveStatus, http.statusCode, error, answered);
+    changed = status != gRFArchiveStatus;
+    gRFArchiveStatus = status;
+  }
+  if (changed)
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [NSNotificationCenter.defaultCenter postNotificationName:RFArchiveStatusDidChangeNotification object:nil];
+    });
   RFArchiveNote(answered                                                 ? RFArchiveEventAnswered
                 : RFArchiveShouldWait(http)                              ? RFArchiveEventLimited
                 : http.statusCode == 422 || error.code == NSURLErrorTimedOut ? RFArchiveEventBusy

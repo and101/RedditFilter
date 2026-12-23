@@ -31,6 +31,17 @@ extern "C" {
 void RFArchiveSetObserver(void (*observer)(RFArchiveEvent event, NSUInteger count));
 void RFArchiveNote(RFArchiveEvent event, NSUInteger count);
 
+// Whether the archive is answering, going by its last response. Nothing is sent to find out, so it's
+// unknown until something has been looked up since the app opened.
+typedef NS_ENUM(NSInteger, RFArchiveStatus) { RFArchiveStatusUnknown, RFArchiveStatusAnswering, RFArchiveStatusNotAnswering };
+RFArchiveStatus RFArchiveCurrentStatus(void);
+// Posted on the main thread when it changes.
+extern NSNotificationName const RFArchiveStatusDidChangeNotification;
+// The status after a request: its HTTP status (0 for no response), its error if any, and whether the answer
+// could be read. A refusal ("slow down") still counts as answering, and no connection on this device's side
+// says nothing about the archive, so `previous` stays.
+RFArchiveStatus RFArchiveStatusAfter(RFArchiveStatus previous, NSInteger httpStatus, NSError *error, BOOL answered);
+
 // The posts and comments in a post page's answer (PostInfoById, PostInfoByIdComments) that Reddit
 // sent without their text, as full names ("t1_abc", "t3_abc"), in order and without repeats.
 NSArray<NSString *> *RFArchiveMissingNames(NSData *data);

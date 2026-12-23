@@ -14,6 +14,7 @@
 #import "RFStatsViewController.h"
 #import "UpdateChecker.h"
 #import "HomeStartFeed.h"
+#import "ArchiveRestore.h"
 
 #ifndef RF_VERSION
 #define RF_VERSION "dev" // the Makefile passes the real version
@@ -392,6 +393,77 @@ static NSString *const kRootCellID = @"RFRootCellID"; // the root page's shorter
   // VoiceOver reads the row as one: its title and the current choice.
   self.accessibilityValue = value;
   self.selectionStyle = UITableViewCellSelectionStyleNone;
+}
+@end
+
+// Whether the archive is answering: a green dot that pulses, a red one that doesn't, or a grey one before
+// anything has been looked up. It keeps itself up to date while it's showing.
+@interface RFArchiveStatusCell : RFSettingsCell
+@end
+
+@implementation RFArchiveStatusCell {
+  UIView *_dot;
+  UIView *_halo; // the pulse, behind the dot
+}
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
+  self = [super initWithStyle:style reuseIdentifier:identifier];
+  if (!self) return nil;
+  [self showDisclosure:YES]; // the text runs to the end of the row
+  self.disclosure.hidden = YES;
+  self.selectionStyle = UITableViewCellSelectionStyleNone;
+  self.mainLabel.text = @"Arctic Shift";
+  _halo = [UIView new];
+  _dot = [UIView new];
+  for (UIView *view in @[ _halo, _dot ]) {
+    view.layer.cornerRadius = 5;
+    view.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.rowIcon addSubview:view];
+    [NSLayoutConstraint activateConstraints:@[
+      [view.widthAnchor constraintEqualToConstant:10],
+      [view.heightAnchor constraintEqualToConstant:10],
+      [view.centerXAnchor constraintEqualToAnchor:self.rowIcon.centerXAnchor],
+      [view.centerYAnchor constraintEqualToAnchor:self.rowIcon.centerYAnchor],
+    ]];
+  }
+  self.isAccessibilityElement = YES;
+  self.accessibilityLabel = self.mainLabel.text;
+  self.accessibilityTraits = UIAccessibilityTraitStaticText;
+  for (NSNotificationName name in @[ RFArchiveStatusDidChangeNotification, UIAccessibilityReduceMotionStatusDidChangeNotification ])
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(rfUpdate) name:name object:nil];
+  [self rfUpdate];
+  return self;
+}
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+  if (self.window) [self rfUpdate]; // iOS drops the animation while the row is off screen
+}
+- (void)rfUpdate {
+  RFArchiveStatus status = RFArchiveCurrentStatus();
+  BOOL answering = status == RFArchiveStatusAnswering;
+  _dot.backgroundColor = answering                               ? UIColor.systemGreenColor
+                         : status == RFArchiveStatusNotAnswering ? UIColor.systemRedColor
+                                                                 : UIColor.systemGrayColor;
+  _halo.backgroundColor = _dot.backgroundColor;
+  self.detailLabel.text = answering                               ? @"Answering"
+                          : status == RFArchiveStatusNotAnswering ? @"Not answering right now"
+                                                                  : @"Nothing looked up yet";
+  self.accessibilityValue = self.detailLabel.text;
+  [_halo.layer removeAllAnimations];
+  _halo.hidden = !answering || UIAccessibilityIsReduceMotionEnabled();
+  if (_halo.hidden) return;
+  CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+  grow.fromValue = @1;
+  grow.toValue = @2.4;
+  CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+  fade.fromValue = @0.6;
+  fade.toValue = @0;
+  CAAnimationGroup *pulse = [CAAnimationGroup animation];
+  pulse.animations = @[ grow, fade ];
+  pulse.duration = 1.6;
+  pulse.repeatCount = HUGE_VALF;
+  pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+  pulse.removedOnCompletion = NO; // or it stops for good when the app goes to the background
+  [_halo.layer addAnimation:pulse forKey:@"pulse"];
 }
 @end
 
@@ -791,6 +863,7 @@ static NSString *RFVersionText(void) {
 }
 
 static NSString *const kLinkCellID = @"RFLinkCellID";
+static NSString *const kArchiveStatusCellID = @"RFArchiveStatusCellID";
 
 // Article links: one choice, saved as the two switches it stands for. Safari hides the panel too, so an
 // article that still opens in Reddit's viewer (Safari couldn't take it) is full page as well.
@@ -1240,6 +1313,7 @@ static void RFKeepTableInSheet(UITableView *table) {
   [self.tableView registerClass:toggleCellClass forCellReuseIdentifier:kToggleCellID];
   [self.tableView registerClass:toggleCellClass forCellReuseIdentifier:kLinkCellID];
   [self.tableView registerClass:toggleCellClass forCellReuseIdentifier:kRootCellID];
+  [self.tableView registerClass:RFArchiveStatusCell.class forCellReuseIdentifier:kArchiveStatusCellID];
   self.tableView.estimatedRowHeight = 63.0;
   self.tableView.rowHeight = UITableViewAutomaticDimension;
   self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
@@ -1423,6 +1497,8 @@ static void RFKeepTableInSheet(UITableView *table) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
   RFSection kind = RFSectionAt(self, section);
   if (kind == RFSectionRestoreOptions || kind == RFSectionAppearance) return RFTags(kind).count + 1;
+  if (kind == RFSectionArchive) // then the archive's status
+    return RFTags(kind).count + [NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterArchiveRestore];
   if (kind == RFSectionExperimental) return 1;
   if (kind == RFSectionExperimentalPages) return 2;
   if (RFTags(kind).count) return RFTags(kind).count;
@@ -1515,6 +1591,8 @@ static void RFKeepTableInSheet(UITableView *table) {
   }
   if (section == RFSectionAppearance && tag < 0)
     return RFArticleLinksCell(tableView);
+  if (section == RFSectionArchive && tag < 0)
+    return [tableView dequeueReusableCellWithIdentifier:kArchiveStatusCellID forIndexPath:indexPath];
   if (section == RFSectionRestoreOptions && tag < 0) {
     UITableViewCell *cell = RFRestoreForCell(tableView);
     BOOL enabled = [NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterKeepFeedPosition];
@@ -1586,6 +1664,12 @@ static void RFKeepTableInSheet(UITableView *table) {
   // Show or hide today's RedGIFs counts, and forget them when counting is turned off.
   if ([row->key isEqualToString:kRedditFilterRedgifsStats] || [row->key isEqualToString:kRedditFilterRedgifsDirect]) {
     if ([row->key isEqualToString:kRedditFilterRedgifsStats] && !filterOn) RFRedgifsClearToday();
+    [self.tableView reloadData];
+    return;
+  }
+
+  // Show or hide the archive's status.
+  if (sender.tag == RFArchiveRestore) {
     [self.tableView reloadData];
     return;
   }

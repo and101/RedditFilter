@@ -419,6 +419,20 @@ int main(void) {
       @{@"__typename" : @"CommentTree", @"depth" : @0, @"node" : deletedNode} ]}}}});
     Check(RFArchiveRestored(onlyDeleted, goneCopy) == nil, @"Leave it deleted without a live comment to make it from");
 
+    // The archive's status, from how the last request went.
+    NSError *(^urlError)(NSInteger) = ^(NSInteger code) { return [NSError errorWithDomain:NSURLErrorDomain code:code userInfo:nil]; };
+    const RFArchiveStatus unknown = RFArchiveStatusUnknown, up = RFArchiveStatusAnswering, down = RFArchiveStatusNotAnswering;
+    Check(RFArchiveCurrentStatus() == unknown, @"Unknown before anything has been looked up");
+    Check(RFArchiveStatusAfter(down, 200, nil, YES) == up, @"Answering again after an answer");
+    Check(RFArchiveStatusAfter(up, 500, nil, NO) == down && RFArchiveStatusAfter(up, 530, nil, NO) == down, @"Not answering when its server fails");
+    Check(RFArchiveStatusAfter(up, 200, nil, NO) == down, @"Not answering when the answer can't be read");
+    Check(RFArchiveStatusAfter(unknown, 429, nil, NO) == up && RFArchiveStatusAfter(unknown, 422, nil, NO) == up, @"Being told to slow down is an answer");
+    Check(RFArchiveStatusAfter(up, 0, urlError(NSURLErrorTimedOut), NO) == down && RFArchiveStatusAfter(up, 0, urlError(NSURLErrorCannotConnectToHost), NO) == down,
+          @"Not answering when it takes too long or can't be reached");
+    Check(RFArchiveStatusAfter(up, 0, urlError(NSURLErrorNotConnectedToInternet), NO) == up &&
+              RFArchiveStatusAfter(unknown, 0, urlError(NSURLErrorNotConnectedToInternet), NO) == unknown,
+          @"No connection on this device says nothing about the archive");
+
     NSLog(@"ArchiveRestore tests passed");
   }
   return 0;
