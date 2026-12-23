@@ -32,6 +32,7 @@ MerchandisingUnitCell
 FeedSurvey
 isScoreHidden
 isInitiallyCollapsed
+isStickied
 recommendationContext
 # Saved full-post request (JSONFilter.m)
 1132d4d8ebafddf39954cdadcde486c98b5745658af005708ca5bb9a662726e1

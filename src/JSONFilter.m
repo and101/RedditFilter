@@ -34,7 +34,7 @@ static id RFValueAtPath(id root, NSString *path) {
 }
 
 BOOL RFPrefsAnyEnabled(RFPrefs p) {
-  return p.promoted || p.recommended || p.nsfw || p.awards || p.scores || p.automod || p.videosForYou || p.extraCards || p.keywords ||
+  return p.promoted || p.recommended || p.nsfw || p.awards || p.scores || p.automod || p.pinnedComments || p.videosForYou || p.extraCards || p.keywords ||
          p.redgifsDirect || p.followingSort || p.classicCommentViewer || p.gamesTab;
 }
 
@@ -298,6 +298,10 @@ static BOOL RFFilterNode(id object, const RFContext *ctx) {
     }
     if (!isPost && p.automod &&
         [RFString(RFDict(node[@"authorInfo"])[@"id"]) isEqualToString:kAutoModAccountId]) {
+      node[@"isInitiallyCollapsed"] = @YES;
+      changed = YES;
+    }
+    if (!isPost && p.pinnedComments && RFTrue(node[@"isStickied"]) && !RFIsArchivedPostComment(node)) {
       node[@"isInitiallyCollapsed"] = @YES;
       changed = YES;
     }

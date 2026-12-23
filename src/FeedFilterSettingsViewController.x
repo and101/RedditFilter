@@ -38,7 +38,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
   RFGamesTab, RFCommunitiesTab, RFBananaCounter, RFNotificationsPrompt, RFTranslations,
   RFSideMenuGames, RFSideMenuResources, RFSideMenuRedditPro, RFSideMenuRecent, RFRedgifsCount,
-  RFArchiveAsk,
+  RFPinnedComments, RFArchiveAsk,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -125,6 +125,7 @@ static const RFToggleRow kToggleRows[] = {
     {kRedditFilterSideMenuRecent, @"Recently visited", @"Show it in the side menu", @"rpl3/clock", YES},
     {kRedditFilterRedgifsStats, @"Count videos", @"Show how many videos were switched to RedGIFs today", @"rpl3/pieChart", NO,
      kRedditFilterRedgifsDirect},
+    {kRedditFilterCollapsePinned, @"Pinned comments", @"Always collapse pinned comments", @"rpl3/pin,icon_pin", NO},
     {kRedditFilterArchiveAsk, @"Only when asked", @"Show a button on posts instead",
      @"rpl3/tap,rpl3/history,icon_hide", NO, kRedditFilterArchiveRestore},
 };
@@ -617,7 +618,7 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
       return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab), @(RFCommunitiesTab),
                @(RFBananaCounter), @(RFNotificationsPrompt), @(RFTranslations)]; // then Article links
     case RFSectionSwipe: return @[@(RFSwipe), @(RFLeft), @(RFRight), @(RFTap)];
-    case RFSectionCollapse: return @[@(RFAutoMod)];
+    case RFSectionCollapse: return @[@(RFAutoMod), @(RFPinnedComments)];
     case RFSectionFeed: return @[@(RFKeepFeed), @(RFRestoreScreens)];
     case RFSectionRestoreOptions: return @[@(RFRestoreAfterSwipe)]; // then the Restore for row
     case RFSectionRedgifs: return @[@(RFDirect), @(RFSD), @(RFMobileSD), @(RFRedgifsCount)];

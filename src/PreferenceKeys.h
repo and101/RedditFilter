@@ -11,6 +11,7 @@
 #define kRedditFilterAwards @"kRedditFilterAwards"
 #define kRedditFilterScores @"kRedditFilterScores"
 #define kRedditFilterAutoCollapseAutoMod @"kRedditFilterAutoCollapseAutoMod"
+#define kRedditFilterCollapsePinned @"kRedditFilterCollapsePinned"
 #define kRedditFilterSwipeToCollapse @"kRedditFilterSwipeToCollapse"
 #define kRedditFilterSwipeCollapseHaptics @"kRedditFilterSwipeCollapseHaptics"
 #define kRedditFilterTapToCollapse @"kRedditFilterTapToCollapse" // with swipe on, keep tap and long press too

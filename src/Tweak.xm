@@ -45,6 +45,7 @@ extern "C" void RFReloadPreferences(void) {
   prefs.awards = [defaults boolForKey:kRedditFilterAwards];
   prefs.scores = [defaults boolForKey:kRedditFilterScores];
   prefs.automod = [defaults boolForKey:kRedditFilterAutoCollapseAutoMod];
+  prefs.pinnedComments = [defaults boolForKey:kRedditFilterCollapsePinned];
   prefs.videosForYou = [defaults boolForKey:kRedditFilterVideosForYou];
   prefs.extraCards = [defaults boolForKey:kRedditFilterExtraCards];
   NSArray *keywords = [defaults arrayForKey:kRedditFilterKeywords];
@@ -1532,6 +1533,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterAwards : @NO,
     kRedditFilterScores : @NO,
     kRedditFilterAutoCollapseAutoMod : @NO,
+    kRedditFilterCollapsePinned : @NO,
     kRedditFilterSwipeToCollapse : @NO,
     kRedditFilterSwipeCollapseHaptics : @YES,
     kRedditFilterTapToCollapse : @NO,

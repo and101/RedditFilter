@@ -25,6 +25,7 @@ static NSString *const kRFBackupSettingKeys[] = {
     kRedditFilterAwards,
     kRedditFilterScores,
     kRedditFilterAutoCollapseAutoMod,
+    kRedditFilterCollapsePinned,
     kRedditFilterSwipeToCollapse,
     kRedditFilterSwipeCollapseHaptics,
     kRedditFilterTapToCollapse,

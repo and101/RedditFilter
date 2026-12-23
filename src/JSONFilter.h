@@ -13,6 +13,7 @@ typedef struct {
   BOOL awards;
   BOOL scores;
   BOOL automod;
+  BOOL pinnedComments; // collapse pinned comments
   BOOL videosForYou;
   BOOL extraCards; // hide suggestion, promo and survey cards in feeds
   BOOL keywords; // YES when RFSetFilterKeywords was given at least one keyword

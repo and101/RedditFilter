@@ -240,9 +240,10 @@ int main(int argc, char **argv) {
         {@"Awards", {.awards = YES}},
         {@"Scores", {.scores = YES}},
         {@"AutoMod", {.automod = YES}},
+        {@"Pinned comments", {.pinnedComments = YES}},
         {@"Videos for you", {.videosForYou = YES}},
         {@"Extra cards", {.extraCards = YES}},
-        {@"everything", {.promoted = YES, .recommended = YES, .nsfw = YES, .awards = YES, .scores = YES, .automod = YES,
+        {@"everything", {.promoted = YES, .recommended = YES, .nsfw = YES, .awards = YES, .scores = YES, .automod = YES, .pinnedComments = YES,
                          .videosForYou = YES, .extraCards = YES}, YES},
     };
     const size_t filterCount = sizeof(filters) / sizeof(filters[0]);

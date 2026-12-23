@@ -769,6 +769,19 @@ int main(void) {
               [RFStatsSnapshot()[kRFStatsDays] count] == 0,
           @"Reset the stats");
 
+    // Pinned comments: collapsed, but not the copy of a deleted post that Show removed pins itself.
+    NSDictionary *(^pinned)(NSString *, BOOL, NSString *) = ^NSDictionary *(NSString *identifier, BOOL sticky, NSString *flair) {
+      return @{@"node": @{@"__typename": @"Comment", @"id": identifier, @"isStickied": @(sticky), @"isInitiallyCollapsed": @NO,
+                          @"authorFlair": flair ? @{@"text": flair} : NSNull.null}};
+    };
+    NSDictionary *pinnedPage = Post(@{@"commentForest": @{@"trees": @[pinned(@"t1_mod", YES, nil), pinned(@"t1_rfabc", YES, @"Recovered"),
+                                                                     pinned(@"t1_rfreal", YES, nil), pinned(@"t1_plain", NO, nil)]}});
+    RFPrefs collapsePinned = {.pinnedComments = YES};
+    NSArray *pinnedStates = [Filter(pinnedPage, @"PostInfoByIdComments", collapsePinned)[@"data"][@"postInfoById"][@"commentForest"][@"trees"]
+        valueForKeyPath:@"node.isInitiallyCollapsed"];
+    Check([pinnedStates isEqual:(@[@YES, @NO, @YES, @NO])], @"Collapse pinned comments, except the recovered post");
+    Check([Filter(pinnedPage, @"PostInfoByIdComments", off) isEqual:pinnedPage], @"Pinned comments off leaves them open");
+
     puts("All JSON filtering regression tests passed.");
   }
   return 0;
