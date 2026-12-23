@@ -38,6 +38,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
   RFGamesTab, RFCommunitiesTab, RFBananaCounter, RFNotificationsPrompt, RFTranslations,
   RFSideMenuGames, RFSideMenuResources, RFSideMenuRedditPro, RFSideMenuRecent, RFRedgifsCount,
+  RFArchiveAsk,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -124,6 +125,8 @@ static const RFToggleRow kToggleRows[] = {
     {kRedditFilterSideMenuRecent, @"Recently visited", @"Show it in the side menu", @"rpl3/clock", YES},
     {kRedditFilterRedgifsStats, @"Count videos", @"Show how many videos were switched to RedGIFs today", @"rpl3/pieChart", NO,
      kRedditFilterRedgifsDirect},
+    {kRedditFilterArchiveAsk, @"Only when asked", @"Show a button on posts instead",
+     @"rpl3/tap,rpl3/history,icon_hide", NO, kRedditFilterArchiveRestore},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;
@@ -620,7 +623,7 @@ static NSArray<NSNumber *> *RFTags(RFSection section) {
     case RFSectionRedgifs: return @[@(RFDirect), @(RFSD), @(RFMobileSD), @(RFRedgifsCount)];
     case RFSectionPrivacy: return @[@(RFCleanShare), @(RFBlockTrackers)];
     case RFSectionHome: return @[@(RFStartFollowing), @(RFFollowingSort)];
-    case RFSectionArchive: return @[@(RFArchiveRestore), @(RFArchiveProfiles)];
+    case RFSectionArchive: return @[@(RFArchiveRestore), @(RFArchiveAsk), @(RFArchiveProfiles)];
     case RFSectionPostSwipe: return @[@(RFSwipePosts)];
     case RFSectionSwipeHaptics: return @[@(RFHaptics)];
     case RFSectionMediaSwipe: return @[@(RFClassicCommentViewer)];
@@ -1012,7 +1015,12 @@ static NSString *RFInfoText(NSInteger tag) {
       return @"If posts or ads come back, turn this on, use Reddit for a minute, then share the report.";
     case RFArchiveRestore:
       return @"Sends Arctic Shift, a public archive of Reddit, the IDs of removed or deleted posts and comments as "
-             @"they load, and the community of a deleted post. It shows the text if the archive saved it.";
+             @"they load, and the community of a deleted post. It shows the text if the archive saved it. Removed "
+             @"comments it doesn't have say \"Not in the archive\".";
+    case RFArchiveAsk:
+      return @"Posts with something removed get a \"Show removed\" button. Nothing about a post is sent to Arctic "
+             @"Shift until you tap it, and it only counts for that post until you leave it. Comments opened from "
+             @"the full-screen viewer don't have the button, so open the post itself there.";
     case RFArchiveProfiles:
       return @"Shows archived posts and comments on hidden profiles and restores deleted ones on other profiles. "
              @"It sends Arctic Shift the usernames of the profiles you open, and the IDs of the posts their comments "

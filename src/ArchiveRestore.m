@@ -13,6 +13,8 @@ static const NSUInteger kRFArchiveBatch = 500;
 static const double kRFArchiveDeadline = 4.0;
 // A search for a user's posts or comments that has waited this long behind others isn't sent.
 static const double kRFArchiveSearchQueueLimit = 8.0;
+// How long "the archive doesn't have it" is believed. It can take minutes to hours to save a comment.
+static const double kRFArchiveAbsentFor = 120.0;
 
 #pragma mark - Reddit's answer
 
@@ -439,6 +441,12 @@ NSString *RFArchiveRichText(NSString *markdown, NSString *label) {
 
 #pragma mark - Restoring
 
+// The author of a comment when nobody has the name, as Reddit sends it for a deleted account: the app shows
+// "[deleted]". With null, as removed comments come, it leaves the name blank once the comment isn't removed.
+static NSDictionary *RFArchiveUnknownAuthor(void) {
+  return @{@"__typename" : @"DeletedRedditor", @"displayName" : @"[deleted]", @"id" : @"t2_0"};
+}
+
 static NSDictionary *RFArchiveContent(NSString *body, NSString *label) {
   NSString *markdown = [NSString stringWithFormat:@"*%@*\n\n%@", label, body];
   NSString *preview = [[body stringByReplacingOccurrencesOfString:@"\n" withString:@" "]
@@ -482,7 +490,7 @@ static NSDictionary *RFArchiveBadge(NSString *typename) {
 }
 
 // The comment's author as Reddit describes one, from the archive's copy. nil when the archive
-// doesn't have the name either, so the comment stays without one.
+// doesn't have the name either.
 static NSDictionary *RFArchiveAuthor(NSDictionary *copy) {
   NSString *name = copy[@"author"], *fullName = copy[@"author_fullname"];
   if (![name isKindOfClass:NSString.class] || ![fullName isKindOfClass:NSString.class] || !name.length ||
@@ -505,6 +513,12 @@ static NSDictionary *RFArchiveAuthor(NSDictionary *copy) {
     @"isCakeDayNow" : @NO,
     @"profile" : @{@"__typename" : @"Profile", @"isNsfw" : @NO, @"isQuarantined" : @NO},
   };
+}
+
+// A recovered comment's label. The app hides flair beside "[deleted]", so there the label has to say it's
+// recovered instead of the badge.
+static NSString *RFArchiveRecoveredLabel(NSString *label, NSDictionary *author) {
+  return [author[@"__typename"] isEqual:@"DeletedRedditor"] ? [label stringByAppendingString:@" \u00b7 Recovered"] : label;
 }
 
 static BOOL RFArchiveIsRedditHost(NSString *host) {
@@ -568,14 +582,15 @@ static NSDictionary *RFArchiveDeletedPostComment(NSDictionary *post, NSDictionar
   else if (media) [body appendString:[media isEqualToString:@"gallery"] ? @"\n\nThe images were deleted with the post."
                                      : [media isEqualToString:@"video"] ? @"\n\nThe video was deleted with the post."
                                                                         : @"\n\nThe image was deleted with the post."];
-  NSDictionary *content = RFArchiveContent(body, @"Deleted post");
+  NSDictionary *author = RFArchiveAuthor(copy) ?: RFArchiveUnknownAuthor();
+  NSDictionary *content = RFArchiveContent(body, RFArchiveRecoveredLabel(@"Deleted post", author));
   NSMutableDictionary *comment = [template isKindOfClass:NSDictionary.class] ? [template mutableCopy] : [NSMutableDictionary dictionary];
   [comment addEntriesFromDictionary:@{
     @"__typename" : @"Comment",
     @"annotations" : @{@"__typename" : @"CommentAnnotations", @"references" : @[], @"richtext" : content[@"richtext"]},
     @"authorCommunityBadge" : NSNull.null,
     @"authorFlair" : RFArchiveBadge(@"AuthorFlair"),
-    @"authorInfo" : RFArchiveAuthor(copy) ?: (id)NSNull.null,
+    @"authorInfo" : author,
     @"awardings" : @[],
     @"commentPrivateInfo" : NSNull.null,
     @"commentStats" : NSNull.null,
@@ -632,7 +647,8 @@ static NSString *RFArchiveDate(id createdUTC) {
 static NSDictionary *RFArchiveDeletedCommentWhole(NSDictionary *deleted, NSDictionary *copy, NSDictionary *template) {
   NSString *name = deleted[@"id"], *body = copy[@"body"];
   if (![template isKindOfClass:NSDictionary.class] || ![name isKindOfClass:NSString.class] || RFArchiveIsPlaceholder(body)) return nil;
-  NSDictionary *content = RFArchiveContent(RFUnescaped(body), RFArchiveReason(deleted));
+  NSDictionary *author = RFArchiveAuthor(copy) ?: RFArchiveUnknownAuthor();
+  NSDictionary *content = RFArchiveContent(RFUnescaped(body), RFArchiveRecoveredLabel(RFArchiveReason(deleted), author));
   NSString *permalink = [copy[@"permalink"] isKindOfClass:NSString.class] ? copy[@"permalink"] : nil;
   NSString *createdAt = RFArchiveDate(copy[@"created_utc"]);
   if (!createdAt) return nil;
@@ -642,7 +658,7 @@ static NSDictionary *RFArchiveDeletedCommentWhole(NSDictionary *deleted, NSDicti
     @"annotations" : @{@"__typename" : @"CommentAnnotations", @"references" : @[], @"richtext" : content[@"richtext"]},
     @"authorCommunityBadge" : NSNull.null,
     @"authorFlair" : RFArchiveBadge(@"AuthorFlair"),
-    @"authorInfo" : RFArchiveAuthor(copy) ?: (id)NSNull.null,
+    @"authorInfo" : author,
     @"awardings" : @[],
     @"commentPrivateInfo" : NSNull.null,
     @"commentStats" : NSNull.null,
@@ -960,7 +976,8 @@ NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDicti
     if ([item[@"__typename"] isEqual:@"Comment"]) {
       NSString *body = copy[@"body"];
       if (RFArchiveIsPlaceholder(body)) return; // the archive only has it removed too
-      item[@"content"] = RFArchiveContent(RFUnescaped(body), label);
+      if (![item[@"authorInfo"] isKindOfClass:NSDictionary.class]) item[@"authorInfo"] = RFArchiveAuthor(copy) ?: RFArchiveUnknownAuthor();
+      item[@"content"] = RFArchiveContent(RFUnescaped(body), RFArchiveRecoveredLabel(label, item[@"authorInfo"]));
       item[@"isRemoved"] = @NO;
     } else {
       NSString *title = copy[@"title"], *text = copy[@"selftext"];
@@ -982,6 +999,30 @@ NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary<NSString *, NSDicti
   return changed ? [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL] : nil;
 }
 
+NSData *RFArchiveLabelled(NSData *data, NSSet<NSString *> *names) {
+  if (!data.length || !names.count) return nil;
+  id json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
+  if (!json) return nil;
+  NSSet *authorErrors = RFArchiveAuthorErrorNodes(json);
+  __block BOOL changed = NO;
+  RFArchiveEachItem(json, ^(NSMutableDictionary *item) {
+    if (![item[@"__typename"] isEqual:@"Comment"]) return;
+    NSString *name = RFArchiveMissingName(item, authorErrors);
+    if (!name || ![names containsObject:name]) return;
+    NSString *label = [RFArchiveReason(item) stringByAppendingString:@" \u00b7 Not in the archive"];
+    NSMutableDictionary *content = [RFArchiveContent(@"", label) mutableCopy];
+    content[@"markdown"] = [NSString stringWithFormat:@"*%@*", label];
+    content[@"preview"] = label;
+    item[@"content"] = content;
+    if (![item[@"authorInfo"] isKindOfClass:NSDictionary.class]) item[@"authorInfo"] = RFArchiveUnknownAuthor();
+    // As for a restored one: otherwise the app shows its own notice instead.
+    item[@"isRemoved"] = @NO;
+    item[@"removedByCategory"] = NSNull.null;
+    changed = YES;
+  });
+  return changed ? [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL] : nil;
+}
+
 #pragma mark - The archive
 
 static NSURLSession *RFArchiveSession(void) {
@@ -996,7 +1037,7 @@ static NSURLSession *RFArchiveSession(void) {
   return session;
 }
 
-// {full name: the archive's copy, or NSNull when it doesn't have it}.
+// {full name: the archive's copy, or the time it said it doesn't have it}.
 static NSCache *RFArchiveCache(void) {
   static NSCache *cache;
   static dispatch_once_t once;
@@ -1005,6 +1046,33 @@ static NSCache *RFArchiveCache(void) {
     cache.countLimit = 5000;
   });
   return cache;
+}
+
+// What's remembered about a name: the copy, the time when the archive recently didn't have it, or nil.
+static id RFArchiveRemembered(NSString *name) {
+  id cached = [name isKindOfClass:NSString.class] ? [RFArchiveCache() objectForKey:name] : nil;
+  if ([cached isKindOfClass:NSDate.class] && fabs([cached timeIntervalSinceNow]) > kRFArchiveAbsentFor) return nil;
+  return cached;
+}
+
+NSDictionary<NSString *, NSDictionary *> *RFArchiveCachedCopies(NSArray<NSString *> *names) {
+  NSMutableDictionary *copies = [NSMutableDictionary dictionary];
+  for (NSString *name in names) {
+    id cached = RFArchiveRemembered(name);
+    if ([cached isKindOfClass:NSDictionary.class]) copies[name] = cached;
+  }
+  return copies;
+}
+
+NSSet<NSString *> *RFArchiveWithoutCopy(NSArray<NSString *> *names) {
+  NSMutableSet *without = [NSMutableSet set];
+  for (NSString *name in names) {
+    id cached = RFArchiveRemembered(name);
+    if ([cached isKindOfClass:NSDate.class] ||
+        ([cached isKindOfClass:NSDictionary.class] && [name hasPrefix:@"t1_"] && RFArchiveIsPlaceholder(cached[@"body"])))
+      [without addObject:name];
+  }
+  return without;
 }
 
 static NSDate *gRFArchiveWaitUntil; // the archive said to wait (or failed): don't ask before this
@@ -1074,8 +1142,9 @@ static void RFArchiveLookUp(NSString *kind, NSArray<NSString *> *names, void (^d
                          if ([identifier isKindOfClass:NSString.class] && identifier.length)
                            found[[prefix stringByAppendingString:identifier]] = item;
                        }
-                       // Remember what it didn't have too, so it isn't asked again.
-                       for (NSString *name in names) [RFArchiveCache() setObject:found[name] ?: (id)NSNull.null forKey:name];
+                       // Remember what it didn't have too, so it isn't asked again straight away.
+                       NSDate *now = [NSDate date];
+                       for (NSString *name in names) [RFArchiveCache() setObject:found[name] ?: (id)now forKey:name];
                        done(found);
                      }] resume];
 }
@@ -1085,7 +1154,7 @@ void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary<
   NSMutableArray *comments = [NSMutableArray array], *posts = [NSMutableArray array];
   for (NSString *name in names) {
     if (![name isKindOfClass:NSString.class] || name.length < 4 || !([name hasPrefix:@"t1_"] || [name hasPrefix:@"t3_"])) continue;
-    id cached = [RFArchiveCache() objectForKey:name];
+    id cached = RFArchiveRemembered(name);
     if ([cached isKindOfClass:NSDictionary.class]) found[name] = cached;
     else if (!cached) [[name hasPrefix:@"t3_"] ? posts : comments addObject:name];
   }
@@ -1159,7 +1228,14 @@ void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, do
   ] mutableCopy];
   if (before > 0) [query addObject:[NSURLQueryItem queryItemWithName:@"before" value:[NSString stringWithFormat:@"%.0f", before]]];
   if (after > 0) [query addObject:[NSURLQueryItem queryItemWithName:@"after" value:[NSString stringWithFormat:@"%.0f", after]]];
-  RFArchiveSearch(kind, query, completion);
+  NSString *prefix = [kind isEqualToString:@"posts"] ? @"t3_" : @"t1_";
+  RFArchiveSearch(kind, query, ^(NSArray<NSDictionary *> *items) {
+    // Whole copies, so RFArchiveCachedCopies has them when the app asks about the ones put back.
+    for (NSDictionary *item in items)
+      if ([item isKindOfClass:NSDictionary.class] && [item[@"id"] isKindOfClass:NSString.class] && [item[@"id"] length])
+        [RFArchiveCache() setObject:item forKey:[prefix stringByAppendingString:item[@"id"]]];
+    completion(items);
+  });
 }
 
 void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray<NSString *> *names)) {

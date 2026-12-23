@@ -50,6 +50,7 @@
 #define kRedditFilterCheckUpdates @"kRedditFilterCheckUpdates"
 #define kRedditFilterArchiveProfiles @"kRedditFilterArchiveProfiles" // with Show removed: fill hidden profiles from the archive
 #define kRedditFilterArchiveRestore @"kRedditFilterArchiveRestore" // put back removed posts' and comments' text from an archive
+#define kRedditFilterArchiveAsk @"kRedditFilterArchiveAsk" // with Show removed: only for posts you tap its button on
 #define kRedditFilterCleanShareLinks @"kRedditFilterCleanShareLinks" // share plain links, not Reddit's /s/ ones
 #define kRedditFilterBlockTrackers @"kRedditFilterBlockTrackers" // answer analytics, ad and crash-report requests on the device
 #define kRedditFilterDiagnostics @"kRedditFilterDiagnostics" // record schema paths for bug reports

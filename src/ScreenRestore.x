@@ -1637,6 +1637,9 @@ static UIButtonConfiguration *RFJumpConfiguration(void) {
   return config;
 }
 
+UIButtonConfiguration *RFScreenRestoreButtonConfiguration(void) { return RFJumpConfiguration(); }
+BOOL RFScreenRestoreOffersJump(void) { return gJumpButton != nil; }
+
 static void RFOfferJump(NSInteger tries) {
   UIViewController *post = gJumpScreen;
   NSDictionary *plan = gJumpPlan;

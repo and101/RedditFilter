@@ -42,6 +42,13 @@ void RFScreenRestoreForgetComments(void);
 // A profile screen's username, read from the screen (nil if it can't be found).
 NSString *RFScreenRestoreProfileName(id profile);
 
+#ifdef __OBJC__
+@class UIButtonConfiguration;
+// The look of the floating button on a post page ("Back to where you were"), and whether that one's offered.
+UIButtonConfiguration *RFScreenRestoreButtonConfiguration(void);
+BOOL RFScreenRestoreOffersJump(void);
+#endif
+
 // How the app was last closed, for Diagnostics: "Closed by iOS", "Swiped away", ...
 NSString *RFLastCloseStatus(void);
 // The same with what iOS kept, what was left open and what was done at launch. What was left open can name

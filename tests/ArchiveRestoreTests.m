@@ -92,9 +92,10 @@ int main(void) {
     NSDictionary *deleted = trees[1][@"node"];
     Check([deleted[@"content"][@"markdown"] isEqualToString:@"[deleted]"] && [deleted[@"removedByCategory"] isEqual:@"DELETED"],
           @"Leave a comment the archive only has deleted too as Reddit sent it");
+    NSDictionary *unknownAuthor = @{@"__typename" : @"DeletedRedditor", @"displayName" : @"[deleted]", @"id" : @"t2_0"};
     NSDictionary *quiet = trees[2][@"node"];
-    Check([quiet[@"content"][@"markdown"] hasSuffix:@"Quiet one"] && quiet[@"authorInfo"] == NSNull.null,
-          @"Restore a placeholder comment, without an author the archive doesn't have");
+    Check([quiet[@"content"][@"markdown"] hasSuffix:@" \u00b7 Recovered*\n\nQuiet one"] && [quiet[@"authorInfo"] isEqual:unknownAuthor],
+          @"Restore a placeholder comment, as [deleted] when the archive doesn't have its author");
     NSDictionary *fine = trees[3][@"node"];
     Check([fine[@"content"][@"markdown"] isEqualToString:@"Hello"] && [fine[@"authorInfo"] isEqual:someone], @"Leave other comments alone");
     NSDictionary *restoredPost = trees[5][@"node"];
@@ -109,6 +110,28 @@ int main(void) {
           @"Keep a post's own tag, with the badge by its author instead");
     Check(RFArchiveRestored(data, @{}) == nil && RFArchiveRestored(data, @{@"t1_deleted" : archived[@"t1_deleted"]}) == nil,
           @"Leave the answer alone when the archive has nothing to add");
+
+    // "Not in the archive": only the removed comments named, never a deleted one or a post.
+    NSDictionary *gone = @{@"__typename" : @"DeletedComment", @"id" : @"t1_gone", @"removedByCategory" : @"DELETED"};
+    NSData *mixed = JSON(@{@"data" : @{@"trees" : @[ @{@"node" : RedditComment(@"t1_removed", nil, @"MODERATOR", YES, nil)},
+                                                     @{@"node" : RedditComment(@"t1_other", nil, @"MODERATOR", YES, nil)},
+                                                     @{@"node" : RedditComment(@"t1_fine", Content(@"Hello"), nil, NO, someone)}, @{@"node" : gone}, @{@"node" : post} ]}});
+    NSArray *labelled = [Parse(RFArchiveLabelled(mixed, [NSSet setWithArray:@[ @"t1_removed", @"t1_fine", @"t1_gone", @"t3_post1" ]]))[@"data"][@"trees"] valueForKey:@"node"];
+    Check([labelled[0][@"content"][@"markdown"] isEqualToString:@"*Removed by moderators \u00b7 Not in the archive*"] &&
+              [labelled[0][@"isRemoved"] isEqual:@NO] && labelled[0][@"removedByCategory"] == NSNull.null && labelled[0][@"authorFlair"] == nil,
+          [NSString stringWithFormat:@"Say so on a removed comment, without the badge: %@", labelled[0]]);
+    Check(RichBlocks(labelled[0][@"content"][@"richtext"]).count == 1, @"Make the label the whole text");
+    Check([labelled[0][@"authorInfo"] isEqual:unknownAuthor], @"Say [deleted] for the author Reddit didn't send, not a blank name");
+    NSData *known = JSON(@{@"data" : @{@"x" : RedditComment(@"t1_known", nil, @"MODERATOR", YES, someone)}});
+    Check([Parse(RFArchiveLabelled(known, [NSSet setWithObject:@"t1_known"]))[@"data"][@"x"][@"authorInfo"] isEqual:someone],
+          @"Keep the author Reddit did send");
+    Check([labelled[1][@"removedByCategory"] isEqual:@"MODERATOR"] && [labelled[2][@"content"][@"markdown"] isEqual:@"Hello"] &&
+              [labelled[3] isEqual:gone] && [labelled[4] isEqual:post],
+          @"Leave everything else as Reddit sent it");
+    Check(RFArchiveLabelled(mixed, [NSSet set]) == nil && RFArchiveLabelled(mixed, [NSSet setWithObject:@"t1_fine"]) == nil,
+          @"Change nothing when there's nothing to label");
+    Check(RFArchiveWithoutCopy(@[ @"t1_never", (id)NSNull.null ]).count == 0 && RFArchiveCachedCopies(@[ @"t1_never" ]).count == 0,
+          @"A comment the archive was never asked about isn't known to be missing from it");
 
     // A post its author deleted: no author (and "[deleted by user]"), restored from the archive. In a list of
     // posts, the DeletedSubredditPost Reddit sends for one is left out, so the app keeps its card.

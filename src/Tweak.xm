@@ -23,6 +23,7 @@
 #import "SavedPosts.h"
 #import "ArchiveRestore.h"
 #import "ArchiveProfiles.h"
+#import "ArchiveAsk.h"
 #import "NotificationsPrompt.h"
 
 #pragma mark - Preferences
@@ -56,6 +57,8 @@ extern "C" void RFReloadPreferences(void) {
   prefs.redgifsHDWiFiOnly = [defaults boolForKey:kRedditFilterRedgifsHDWiFiOnly];
   prefs.cleanShareLinks = [defaults boolForKey:kRedditFilterCleanShareLinks];
   prefs.archiveRestore = [defaults boolForKey:kRedditFilterArchiveRestore];
+  prefs.archiveAsk = prefs.archiveRestore && [defaults boolForKey:kRedditFilterArchiveAsk];
+  RFArchiveAskSetOn(prefs.archiveAsk);
   prefs.archiveProfiles = prefs.archiveRestore && [defaults boolForKey:kRedditFilterArchiveProfiles];
   prefs.followingSort = [defaults boolForKey:kRedditFilterFollowingSort];
   prefs.classicCommentViewer = [defaults boolForKey:kRedditFilterClassicCommentViewer];
@@ -770,6 +773,8 @@ static BOOL RFIsAPIHost(NSString *host) {
   // a profile isn't dropped again), but not RedditFilter's own, which check what Reddit really says.
   // A post its author deleted is copied from a live post of its community, asked for the way the app
   // asks for posts.
+  // Only when asked: a post's page waits for its "Show removed" button (ArchiveAsk.x), and the details of
+  // posts on a feed use only what the archive has already sent.
   BOOL ownRequest = [NSURLProtocol propertyForKey:kRFOwnRequest inRequest:request] != nil;
   if (prefs.archiveRestore && [operation isEqualToString:@"PostInfoById"] && !ownRequest) RFRememberPostInfoRequest(request);
   if (prefs.archiveRestore && !ownRequest &&
@@ -777,10 +782,27 @@ static BOOL RFIsAPIHost(NSString *host) {
        [operation isEqualToString:@"FeedPostDetailsByIds"])) {
     NSDictionary *commentVariables = RFArchiveRequestVariables(request);
     BOOL firstCommentsPage = ![commentVariables[@"after"] isKindOfClass:NSString.class] && ![commentVariables[@"cursor"] isKindOfClass:NSString.class];
+    BOOL ask = prefs.archiveAsk, details = [operation isEqualToString:@"FeedPostDetailsByIds"];
+    BOOL comments = [operation isEqualToString:@"PostInfoByIdComments"];
+    NSString *postId = [commentVariables[@"id"] isKindOfClass:NSString.class] ? commentVariables[@"id"] : nil;
     NSURLSession *session = self;
     void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
     completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
       NSArray *missing = RFIsOK(response, error) ? RFArchiveMissingNames(data) : nil;
+      if (ask && details && missing.count) {
+        NSData *known = RFArchiveRestoredPostPage(data, RFArchiveCachedCopies(missing), NO, nil, NO);
+        if (known) known = RFFilteredResponseData(known, operation, prefs) ?: known;
+        return appHandler(known ?: data, response, error);
+      }
+      BOOL asked = ask && !details && RFArchiveAskAllows(postId);
+      if (ask && !asked) {
+        RFArchiveAskNoteMissing(postId, missing);
+        return appHandler(data, response, error);
+      }
+      if (asked && comments && !missing.count) {
+        if (RFIsOK(response, error)) RFArchiveAskFinished(postId, YES, NO);
+        else RFArchiveAskFailed(postId);
+      }
       if (!missing.count) return appHandler(data, response, error);
       // Handed back on the queue the app expects it on.
       NSOperationQueue *queue = NSOperationQueue.currentQueue;
@@ -822,6 +844,15 @@ static BOOL RFIsAPIHost(NSString *host) {
           NSUInteger before = missing.count, after = RFArchiveMissingNames(restored).count;
           RFArchiveNote(RFArchiveEventRestored, before > after ? before - after : 0);
         }
+        if (asked && comments) {
+          NSMutableSet *unanswered = [NSMutableSet setWithArray:missing];
+          [unanswered minusSet:[NSSet setWithArray:found.allKeys ?: @[]]];
+          [unanswered minusSet:RFArchiveWithoutCopy(missing)];
+          RFArchiveAskFinished(postId, !unanswered.count, restored != nil);
+        }
+        // What the archive doesn't have says so (after the count above, which it isn't part of).
+        NSData *labelled = RFArchiveLabelled(restored ?: data, RFArchiveWithoutCopy(missing));
+        if (labelled) restored = labelled;
         // What came back hasn't been through the filters (keywords, hidden scores and the rest).
         if (restored) restored = RFFilteredResponseData(restored, operation, prefs) ?: restored;
         void (^hand)(void) = ^{
@@ -1529,6 +1560,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterCheckUpdates : @YES,
     kRedditFilterCleanShareLinks : @NO,
     kRedditFilterArchiveRestore : @NO,
+    kRedditFilterArchiveAsk : @NO,
     kRedditFilterArchiveProfiles : @NO,
     kRedditFilterBlockTrackers : @NO,
     kRedditFilterClassicCommentViewer : @NO,

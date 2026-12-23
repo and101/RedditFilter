@@ -35,7 +35,11 @@ void RFScreenRestoreFeedPage(NSString *operation, NSURLRequest *request) {}
 void RFScreenRestoreForgetComments(void) {}
 
 // Show removed posts and comments asks a public archive (ArchiveRestore.m), which isn't part of this test.
-NSArray<NSString *> *RFArchiveMissingNames(NSData *data) { return @[]; }
+// For "Only when asked": what's missing from every page, the posts allowed, and how often the archive was asked.
+static NSArray *gArchiveMissing;
+static BOOL gArchiveAllowed;
+static NSUInteger gArchiveAsked, gAskNoted, gAskFinished;
+NSArray<NSString *> *RFArchiveMissingNames(NSData *data) { return gArchiveMissing ?: @[]; }
 void RFArchiveSetObserver(void (*observer)(RFArchiveEvent event, NSUInteger count)) {}
 void RFArchiveNote(RFArchiveEvent event, NSUInteger count) {}
 NSData *RFArchiveRestored(NSData *data, NSDictionary *archived) { return nil; }
@@ -45,7 +49,15 @@ BOOL RFArchiveCanShowWhole(NSData *data, NSDictionary *copy, NSDictionary *liveP
 NSDictionary *RFArchiveDeletedPostCommunity(NSData *data) { return nil; }
 NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId) { return nil; }
 void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray *names)) { completion(nil); }
-void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary *found)) { completion(@{}); }
+void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary *found)) { gArchiveAsked++; completion(@{}); }
+NSDictionary *RFArchiveCachedCopies(NSArray *names) { return @{}; }
+NSSet *RFArchiveWithoutCopy(NSArray *names) { return [NSSet set]; }
+NSData *RFArchiveLabelled(NSData *data, NSSet *names) { return nil; }
+void RFArchiveAskSetOn(BOOL on) {}
+BOOL RFArchiveAskAllows(NSString *post) { return gArchiveAllowed && [post isEqual:@"t3_ask"]; }
+void RFArchiveAskNoteMissing(NSString *post, NSArray *names) { gAskNoted += [post isEqual:@"t3_ask"] && names.count; }
+void RFArchiveAskFinished(NSString *post, BOOL answered, BOOL recovered) { gAskFinished += [post isEqual:@"t3_ask"]; }
+void RFArchiveAskFailed(NSString *post) {}
 void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit, void (^completion)(NSArray *items)) { completion(nil); }
 // Hidden profiles fill profiles from the archive (ArchiveProfiles.m), which isn't part of this test.
 NSDictionary *RFArchiveRequestVariables(NSURLRequest *request) {
@@ -662,6 +674,34 @@ int main(void) {
     }
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveRestore];
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveProfiles];
+    RFReloadPreferences();
+
+    // Show removed, Only when asked: nothing goes to the archive until the post is asked about.
+    gRoute = ^NSArray *(NSString *operation, NSDictionary *body, NSURL *url) {
+      return @[ @200, @0.01, @{@"data" : @{}} ];
+    };
+    gArchiveMissing = @[ @"t1_gone" ];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:kRedditFilterArchiveRestore];
+    for (NSNumber *askOn in @[ @YES, @NO ]) {
+      [NSUserDefaults.standardUserDefaults setBool:askOn.boolValue forKey:kRedditFilterArchiveAsk];
+      RFReloadPreferences();
+      for (NSNumber *allowed in @[ @NO, @YES ])
+        for (NSString *operation in @[ @"PostInfoByIdComments", @"PostInfoById", @"FeedPostDetailsByIds" ]) {
+          gArchiveAllowed = allowed.boolValue;
+          gArchiveAsked = gAskNoted = gAskFinished = 0;
+          LoadOperation(session, operation, @{@"id" : @"t3_ask"}, 0.2, &timing);
+          BOOL details = [operation isEqual:@"FeedPostDetailsByIds"], comments = [operation isEqual:@"PostInfoByIdComments"];
+          BOOL asks = !askOn.boolValue || (allowed.boolValue && !details);
+          NSString *what = [NSString stringWithFormat:@"%@, only when asked %@, allowed %@: asked %lu, noted %lu, finished %lu", operation, askOn, allowed,
+                                                      (unsigned long)gArchiveAsked, (unsigned long)gAskNoted, (unsigned long)gAskFinished];
+          Check(gArchiveAsked == (asks ? 1 : 0), what);
+          Check(gAskNoted == (askOn.boolValue && !allowed.boolValue && !details ? 1 : 0), what);
+          Check(gAskFinished == (askOn.boolValue && allowed.boolValue && comments ? 1 : 0), what);
+        }
+    }
+    gArchiveMissing = nil;
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveRestore];
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveAsk];
     RFReloadPreferences();
 
     // The app's own password login, sideloaded.

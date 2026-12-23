@@ -24,6 +24,7 @@ typedef struct {
   BOOL cleanShareLinks; // share plain links instead of Reddit's /s/ links tied to the account
   BOOL archiveProfiles; // ...and fill hidden profiles from it (not a filter)
   BOOL archiveRestore; // put back removed posts' and comments' text from an archive (not a filter)
+  BOOL archiveAsk; // ...only for posts whose "Show removed" button was tapped (not a filter)
   BOOL followingSort; // turn on Reddit's own sort menu on the Following tab (an experiment)
   BOOL classicCommentViewer; // the full-screen media viewer from before the vertical post feed
   BOOL gamesTab; // hide the Games tab: the account is told it isn't eligible for it
