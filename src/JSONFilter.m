@@ -267,6 +267,12 @@ static BOOL RFHasNSFWIndicator(id object) {
 }
 
 // Returns YES if it changed anything.
+// The copy of a deleted post that Show removed pins above its comments (ArchiveRestore.m).
+static BOOL RFIsArchivedPostComment(NSDictionary *comment) {
+  return [RFString(comment[@"id"]) hasPrefix:@"t1_rf"] &&
+         [RFString(RFDict(comment[@"authorFlair"])[@"text"]) isEqualToString:@"Recovered"];
+}
+
 static BOOL RFFilterNode(id object, const RFContext *ctx) {
   NSMutableDictionary *node = RFMutableDict(object);
   NSString *type = RFString(node[@"__typename"]);
@@ -853,13 +859,48 @@ static BOOL RFAdjustExperiments(NSMutableDictionary *container, NSString *key, R
     [kept addObject:item];
   }
   if (prefs.followingSort && !hasSort) {
-    [kept addObject:@{@"experimentName": kRFFollowingSortExperiment, @"id": kRFAddedVariantId, @"name": kRFFollowingSortVariant,
-                      @"version": @"1"}];
+    NSMutableDictionary *variant = [@{@"experimentName": kRFFollowingSortExperiment, @"id": kRFAddedVariantId,
+                                      @"name": kRFFollowingSortVariant, @"version": @"1"} mutableCopy];
+    // In an answer (unlike the cache), the fields the query asks for must all be there for the app to read it.
+    NSDictionary *sibling = RFDict(variants.firstObject);
+    if (sibling[@"__typename"])
+      for (NSString *field in sibling)
+        if (!variant[field])
+          variant[field] = [field isEqualToString:@"__typename"] ? sibling[field]
+                           : RFArray(sibling[field])             ? @[]
+                                                                 : NSNull.null;
+    [kept addObject:variant];
     changed = YES;
   }
   if (!changed) return NO;
   container[key] = kept;
   return YES;
+}
+
+// The requests for the account's experiments. The app picks between them: 2026.50 uses the
+// "AndProperties" ones, earlier versions (and some accounts) the others.
+static NSSet<NSString *> *RFExperimentOperations(void) {
+  static NSSet *set;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    set = [NSSet setWithObjects:@"GetAllExperimentVariants", @"GetAllExperimentVariantsAndProperties",
+                                @"GetFirstLaunchExperimentVariants", @"GetFirstLaunchExperimentVariantsAndProperties", nil];
+  });
+  return set;
+}
+
+// The list is {"experimentVariants": […]} in the plain answer and
+// {"experimentsAndProperties": {"experimentVariants": […]}} in the other. The first-launch answers may
+// name their field differently, so the list is found by what's in it.
+static BOOL RFAdjustExperimentsAnswer(NSMutableDictionary *payload, RFPrefs prefs) {
+  BOOL changed = NO;
+  for (NSString *key in payload.allKeys) {
+    if ([key isEqualToString:@"experimentVariants"] || RFString(RFDict(RFArray(payload[key]).firstObject)[@"experimentName"]))
+      changed |= RFAdjustExperiments(payload, key, prefs);
+    else
+      changed |= RFAdjustExperiments(RFMutableDict(payload[key]), @"experimentVariants", prefs);
+  }
+  return changed;
 }
 
 NSURLRequest *RFFeedRequestInSort(NSURLRequest *request, NSString *sort, NSString *time) {
@@ -907,8 +948,7 @@ static BOOL RFHideGamesTab(NSDictionary *payload) {
 }
 
 static BOOL RFFilterResponse(NSMutableDictionary *json, NSDictionary *payload, NSString *op, const RFContext *ctx) {
-  if ([op isEqualToString:@"GetAllExperimentVariants"])
-    return RFAdjustExperiments(RFMutableDict(payload), @"experimentVariants", ctx->prefs);
+  if ([RFExperimentOperations() containsObject:op]) return RFAdjustExperimentsAnswer(RFMutableDict(payload), ctx->prefs);
   if ([op isEqualToString:@"GamesTabEligibility"]) return ctx->prefs.gamesTab && RFHideGamesTab(payload);
   for (size_t i = 0; i < sizeof(kFastPaths) / sizeof(kFastPaths[0]); i++) {
     const RFFastPath *fast = &kFastPaths[i];

@@ -108,8 +108,12 @@ reddit_post__promoted_post__overflow_button
 reddit_feed__post__classic_view_post_title
 reddit_feed__post__title_text
 UpdatePostSaveState
-# Ad-leaking experiments, removed from GetAllExperimentVariants and the cached ExperimentVariants
+# Ad-leaking experiments, removed from the experiment answers and the cached ExperimentVariants
 GetAllExperimentVariants
+GetAllExperimentVariantsAndProperties
+GetFirstLaunchExperimentVariants
+GetFirstLaunchExperimentVariantsAndProperties
+experimentsAndProperties
 experimentVariants
 ios_home_feed_defer_query
 # Following sort: Reddit's own sort menu on the Following tab, given to the account (JSONFilter.m)

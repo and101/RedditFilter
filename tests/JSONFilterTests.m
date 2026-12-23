@@ -154,6 +154,43 @@ int main(void) {
     Check(RFFeedRequestInSort([NSURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]], @"TOP", @"WEEK") == nil,
           @"Leave a request without a body alone");
 
+    // The same experiments with their properties, one level deeper (2026.50).
+    NSDictionary *(^Nested)(NSArray *) = ^(NSArray *variants) {
+      return @{@"data": @{@"experimentsAndProperties": @{@"__typename": @"ExperimentsAndProperties",
+                                                         @"defaultProperties": @[@{@"name": @"ios.x", @"value": @{@"boolValue": @NO}}],
+                                                         @"experimentVariants": variants}}};
+    };
+    NSDictionary *(^Full)(NSString *, NSString *) = ^(NSString *experiment, NSString *name) {
+      return @{@"__typename": @"ExperimentVariant", @"experimentName": experiment, @"id": @"12", @"name": name,
+               @"parentHoldoutGroup": @{@"experimentName": @"holdout"}, @"properties": @[@{@"name": @"p"}], @"version": @"2"};
+    };
+    NSDictionary *fullOther = Full(@"ios_home_feed_evo", @"enabled"), *fullDefer = Full(@"ios_home_feed_defer_query", @"defer"),
+                 *fullViewer = Full(@"ios_fbp_reimagine_m1", @"enabled"),
+                 *fullSort = Full(@"ios_for_you_following_sort_dropdown", @"control_1");
+    NSString *withProperties = @"GetAllExperimentVariantsAndProperties";
+    NSDictionary *nested = Nested(@[fullDefer, fullOther, fullViewer]);
+    Check([Filter(nested, withProperties, ads) isEqual:Nested(@[fullOther, fullViewer])],
+          @"Drop the deferred Home feed experiment from the answer with properties, keep the rest");
+    Check([Filter(nested, withProperties, (RFPrefs){.classicCommentViewer = YES}) isEqual:Nested(@[fullDefer, fullOther])],
+          @"Drop the vertical viewer from the answer with properties");
+    Check(RFFilteredResponseData([NSJSONSerialization dataWithJSONObject:nested options:0 error:NULL], withProperties, nsfw) == nil,
+          @"Leave the answer with properties alone with ads allowed");
+    NSDictionary *addedSort = @{@"__typename": @"ExperimentVariant", @"experimentName": @"ios_for_you_following_sort_dropdown",
+                                @"id": @"0", @"name": @"enabled", @"parentHoldoutGroup": NSNull.null, @"properties": @[], @"version": @"1"};
+    Check([Filter(Nested(@[fullOther]), withProperties, sorting) isEqual:Nested(@[fullOther, addedSort])],
+          @"Add the Following sort experiment with every field the answer has");
+    NSMutableDictionary *fullSwitched = [fullSort mutableCopy];
+    fullSwitched[@"name"] = @"enabled";
+    Check([Filter(Nested(@[fullSort]), withProperties, sorting) isEqual:Nested(@[fullSwitched])],
+          @"Switch the sort menu's variant in the answer with properties");
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"RFSwitchedFollowingSortVariant"];
+    NSDictionary *noExperiments = @{@"data": @{@"experimentsAndProperties": NSNull.null}};
+    Check(RFFilteredResponseData([NSJSONSerialization dataWithJSONObject:noExperiments options:0 error:NULL], withProperties, ads) == nil,
+          @"Leave an empty answer alone");
+    Check([Filter(@{@"data": @{@"firstLaunch": @[fullDefer, fullOther]}}, @"GetFirstLaunchExperimentVariants", ads)
+              isEqual:@{@"data": @{@"firstLaunch": @[fullOther]}}],
+          @"Find a first-launch answer's list by what's in it");
+
     // Games tab: the account is told it isn't eligible, so the app leaves the tab out.
     RFPrefs games = {.gamesTab = YES};
     NSDictionary *eligible = @{@"data": @{@"identity": @{@"__typename": @"Identity", @"isGamesTabEligible": @YES}}};
