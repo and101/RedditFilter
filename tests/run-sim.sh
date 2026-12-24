@@ -4,7 +4,7 @@
 # simulator's ID. Built with DEBUG_MENU's flag for the login notes (the tests turn Diagnostics on), and as a
 # sideloaded build, so the app's own password login is tested with a stand-in for the browser sheet.
 # Also runs tests/ColoredCommentsTests.mm on the color rules in src/ColoredComments.x, and tests of the hooks
-# in src/ArticleSafari.x, src/NotificationsPrompt.x and src/ProfileCommentsRefresh.x.
+# in src/ArticleSafari.x, src/NotificationsPrompt.x, src/ProfileCommentsRefresh.x and src/LiquidGlass.m.
 set -eu
 cd "$(dirname "$0")/.."
 : "${THEOS:=$HOME/theos}"
@@ -19,7 +19,7 @@ flags="-target arm64-apple-ios16.0-simulator -fobjc-arc -Isrc -Isrc/include -DRE
 xcrun --sdk iphonesimulator clang++ $flags -Wno-module-import-in-extern-c -c "$test_dir/Tweak.mm" -o "$test_dir/Tweak.o"
 "$THEOS/bin/logos.pl" -c generator=internal src/TrackerBlock.x >"$test_dir/TrackerBlock.m"
 xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework Network -lc++ \
-  -DRF_VERSION='"1.3.4"' src/FeedCache.m src/SavedPosts.m src/ProfileFavourites.m src/JSONFilter.m src/RFStats.m src/Redgifs.m src/UpdateChecker.m src/RFVersion.m tests/NetworkTests.m \
+  -DRF_VERSION='"1.3.4"' src/FeedCache.m src/SavedPosts.m src/ProfileFavourites.m src/JSONFilter.m src/RFStats.m src/Redgifs.m src/UpdateChecker.m src/RFVersion.m src/LiquidGlass.m RedditSideloadFix/fishhook/fishhook.c tests/NetworkTests.m \
   "$test_dir/TrackerBlock.m" -x objective-c src/DebugMenu.x -x none "$test_dir/Tweak.o" \
   -o "$test_dir/NetworkTests"
 xcrun simctl spawn "$device" "$test_dir/NetworkTests"
@@ -46,3 +46,13 @@ xcrun simctl spawn "$device" "$test_dir/prompt/NotificationsPromptHookTests"
 xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework QuartzCore -DPROFILE_COMMENTS_SOURCE="\"$test_dir/ProfileCommentsRefresh.m\"" \
   tests/ProfileCommentsRefreshTests.m -o "$test_dir/ProfileCommentsRefreshTests"
 xcrun simctl spawn "$device" "$test_dir/ProfileCommentsRefreshTests"
+
+# iOS picks the design once per process, so each case is a run of its own.
+xcrun --sdk iphonesimulator clang $flags -dynamiclib -install_name @rpath/LiquidGlassStandIn.dylib \
+  tests/LiquidGlassStandIn.c -o "$test_dir/LiquidGlassStandIn.dylib"
+xcrun --sdk iphonesimulator clang $flags -framework UIKit tests/LiquidGlassTests.m RedditSideloadFix/fishhook/fishhook.c \
+  "$test_dir/LiquidGlassStandIn.dylib" -rpath "$test_dir" -o "$test_dir/LiquidGlassTests"
+xcrun --sdk iphonesimulator clang $flags -DWITHOUT_REDDITS_CHECKS -framework UIKit tests/LiquidGlassTests.m \
+  RedditSideloadFix/fishhook/fishhook.c -o "$test_dir/LiquidGlassTestsWithoutChecks"
+for mode in on off late; do xcrun simctl spawn "$device" "$test_dir/LiquidGlassTests" $mode; done
+xcrun simctl spawn "$device" "$test_dir/LiquidGlassTestsWithoutChecks" without

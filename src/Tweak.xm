@@ -8,6 +8,7 @@
 #import "FeedPosition.h"
 #import "JSONFilter.h"
 #import "LinkPanel.h"
+#import "LiquidGlass.h"
 #import "RefreshPill.h"
 #import "HomeStartFeed.h"
 #import "Preferences.h"
@@ -1570,6 +1571,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterBananaCounter : @NO,
     kRedditFilterNotificationsPrompt : @NO,
     kRedditFilterCommunitiesTab : @NO,
+    kRedditFilterLiquidGlass : @NO,
     kRedditFilterTranslations : @NO,
     kRedditFilterSideMenuRecent : @NO,
     kRedditFilterSideMenuGames : @NO,
@@ -1577,6 +1579,7 @@ static void RFArchiveObserve(RFArchiveEvent event, NSUInteger count) {
     kRedditFilterSideMenuRedditPro : @NO,
   }];
   RFReloadPreferences();
+  if ([NSUserDefaults.standardUserDefaults boolForKey:kRedditFilterLiquidGlass]) RFTurnOffLiquidGlass();
   RFApplyGamesTabSwitch(globalPrefs.gamesTab);
   if (globalPrefs.promoted || globalPrefs.followingSort || globalPrefs.classicCommentViewer) RFCleanCachedExperiments();
 

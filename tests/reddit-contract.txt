@@ -180,6 +180,9 @@ setIsBananaCounterOn:
 # Communities tab switch (Tweak.xm): the tab bar controller (the tab's ID, reddit_tab_bar__browse_button, is
 # put together at runtime, so it can't be checked here)
 _TtC10MainTabBar24MainTabBarControllerImpl
+# Liquid Glass off (LiquidGlass.m): Reddit's own checks, which pick its bars' layout
+$sSo8NSBundleC16RedditFoundationE20isLiquidGlassEnabledSbvg
+$s16RedditFoundation22LiquidGlassEnvironmentV7currentACvgZ
 # Translations off (Tweak.xm): the header that asks for machine-translated posts and comments
 X-Reddit-Translations
 # Side menu sections hidden (SideMenuSections.x): the sections' type (matched whatever module it's in) and

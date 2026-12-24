@@ -39,7 +39,7 @@ typedef NS_ENUM(NSInteger, RFToggleTag) {
   RFRefreshPill, RFCleanShare, RFBlockTrackers, RFStartFollowing, RFSwipePosts, RFArchiveRestore, RFArchiveProfiles, RFFollowingSort, RFClassicCommentViewer,
   RFGamesTab, RFCommunitiesTab, RFBananaCounter, RFNotificationsPrompt, RFTranslations,
   RFSideMenuGames, RFSideMenuResources, RFSideMenuRedditPro, RFSideMenuRecent, RFRedgifsCount,
-  RFPinnedComments, RFArchiveAsk,
+  RFPinnedComments, RFArchiveAsk, RFLiquidGlass,
 };
 static const RFToggleRow kToggleRows[] = {
     {kRedditFilterPromoted, @"Promoted", @"Show ads in feeds and comments", @"rpl3/tag,icon_tag", YES},
@@ -129,6 +129,8 @@ static const RFToggleRow kToggleRows[] = {
     {kRedditFilterCollapsePinned, @"Pinned comments", @"Always collapse pinned comments", @"rpl3/pin,icon_pin", NO},
     {kRedditFilterArchiveAsk, @"Only when asked", @"Show a button on posts instead",
      @"rpl3/tap,rpl3/history,icon_hide", NO, kRedditFilterArchiveRestore},
+    {kRedditFilterLiquidGlass, @"Liquid Glass", @"Use the iOS 26 design for bars and buttons",
+     @"rpl3/effect,rpl3/appearance", YES},
 };
 static const NSInteger kToggleRowCount = sizeof(kToggleRows) / sizeof(kToggleRows[0]);
 static const NSInteger kAboutUpdateRow = 1;
@@ -686,9 +688,12 @@ static NSArray<NSNumber *> *RFSections(id settings) {
 static NSArray<NSNumber *> *RFTags(RFSection section) {
   switch (section) {
     case RFSectionFilters: return @[@(RFPromoted), @(RFRecommended), @(RFNSFW), @(RFVideos), @(RFExtraCards)];
-    case RFSectionAppearance:
-      return @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab), @(RFCommunitiesTab),
-               @(RFBananaCounter), @(RFNotificationsPrompt), @(RFTranslations)]; // then Article links
+    case RFSectionAppearance: { // then Article links
+      NSArray *tags = @[@(RFAwards), @(RFScores), @(RFColoured), @(RFApollo), @(RFRefreshPill), @(RFGamesTab),
+                        @(RFCommunitiesTab), @(RFBananaCounter), @(RFNotificationsPrompt), @(RFTranslations)];
+      if (@available(iOS 26.0, *)) return [tags arrayByAddingObject:@(RFLiquidGlass)];
+      return tags;
+    }
     case RFSectionSwipe: return @[@(RFSwipe), @(RFLeft), @(RFRight), @(RFTap)];
     case RFSectionCollapse: return @[@(RFAutoMod), @(RFPinnedComments)];
     case RFSectionFeed: return @[@(RFKeepFeed), @(RFRestoreScreens)];
@@ -1045,6 +1050,9 @@ static NSString *RFInfoText(NSInteger tag) {
     case RFTranslations:
       return @"Reddit can show posts and comments machine-translated into your app language. Turn this off to "
              @"always see them as they were written. Posts already loaded stay as they are until you refresh.";
+    case RFLiquidGlass:
+      return @"\"Liquid Glass\" is the see-through design Apple added in iOS 26. Turn this off for the flat bars and "
+             @"buttons Reddit has on iOS 18. Pop-up menus stay as they are. Restart Reddit after changing it.";
     case RFStartFollowing:
       return @"Reddit opens Home on the tab you last used. This opens it on Following every time.";
     case RFFollowingSort:
@@ -1460,7 +1468,8 @@ static void RFKeepTableInSheet(UITableView *table) {
                                             // These only take effect after a restart, as when changed by hand.
                                             NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
                                             BOOL sortBefore = [defaults boolForKey:kRedditFilterFollowingSort],
-                                                 viewerBefore = [defaults boolForKey:kRedditFilterClassicCommentViewer];
+                                                 viewerBefore = [defaults boolForKey:kRedditFilterClassicCommentViewer],
+                                                 glassBefore = [defaults boolForKey:kRedditFilterLiquidGlass];
                                             if (!RFBackupApply(summary, NSUserDefaults.standardUserDefaults,
                                                                &applyError)) {
                                               RFShowBackupAlert(weakSelf, @"Couldn't import that backup",
@@ -1473,6 +1482,8 @@ static void RFKeepTableInSheet(UITableView *table) {
                                             BOOL restart = RFCleanCachedExperiments();
                                             restart |= sortBefore != [defaults boolForKey:kRedditFilterFollowingSort] ||
                                                        viewerBefore != [defaults boolForKey:kRedditFilterClassicCommentViewer];
+                                            if (@available(iOS 26.0, *))
+                                              restart |= glassBefore != [defaults boolForKey:kRedditFilterLiquidGlass];
                                             UIAlertController *done = [UIAlertController
                                                 alertControllerWithTitle:@"Backup imported"
                                                                  message:[NSString stringWithFormat:@"Your %@ have been updated.",
@@ -1660,6 +1671,10 @@ static void RFKeepTableInSheet(UITableView *table) {
     [self.tableView reloadData]; // the note below depends on the switch
     return;
   }
+
+  // iOS picks the design once, at launch.
+  if ([row->key isEqualToString:kRedditFilterLiquidGlass])
+    RFShowRestartAlert(self, @"Fully close and reopen Reddit to change the design.");
 
   // Show or hide today's RedGIFs counts, and forget them when counting is turned off.
   if ([row->key isEqualToString:kRedditFilterRedgifsStats] || [row->key isEqualToString:kRedditFilterRedgifsDirect]) {

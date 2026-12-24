@@ -26,7 +26,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = RedditFilter
 
-$(TWEAK_NAME)_FILES = $(wildcard src/*.x*) $(wildcard src/*.m)
+$(TWEAK_NAME)_FILES = $(wildcard src/*.x*) $(wildcard src/*.m) RedditSideloadFix/fishhook/fishhook.c
 $(TWEAK_NAME)_CFLAGS = -fobjc-arc -Isrc -Isrc/include -Wno-module-import-in-extern-c
 $(TWEAK_NAME)_FRAMEWORKS = UIKit QuartzCore WebKit SafariServices Network UniformTypeIdentifiers
 

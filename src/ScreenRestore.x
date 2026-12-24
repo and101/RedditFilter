@@ -28,6 +28,7 @@
 #import <os/lock.h>
 #import "FeedCache.h"
 #import "FeedPosition.h"
+#import "LiquidGlass.h"
 #import "ScreenRestore.h"
 
 typedef NS_ENUM(NSInteger, RFLastClose) {
@@ -1610,10 +1611,10 @@ static void RFJumpTick(void) {
 @end
 
 static UIButtonConfiguration *RFJumpConfiguration(void) {
-  // Liquid Glass on iOS 26, otherwise a filled capsule in the system's grouped background.
+  // Liquid Glass on iOS 26 unless it's turned off, otherwise a filled capsule in the system's grouped background.
   UIButtonConfiguration *config = nil;
   SEL glass = NSSelectorFromString(@"glassButtonConfiguration");
-  if ([UIButtonConfiguration respondsToSelector:glass])
+  if (RFLiquidGlassIsOn() && [UIButtonConfiguration respondsToSelector:glass])
     config = ((UIButtonConfiguration * (*)(id, SEL))objc_msgSend)(UIButtonConfiguration.class, glass);
   if (!config) {
     config = [UIButtonConfiguration filledButtonConfiguration];

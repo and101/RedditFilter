@@ -51,6 +51,11 @@ while read -r line; do
     [ "$section" = "[required]" ] && fail "$line is gone (see tests/reddit-contract.txt)"
   fi
 done <tests/reddit-contract.txt
+# Liquid Glass off (LiquidGlass.m) can only answer these where the app's own binary calls them.
+nm -u "$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")" >"$work/app-imports" 2>/dev/null || true
+for symbol in '$sSo8NSBundleC16RedditFoundationE20isLiquidGlassEnabledSbvg' '$s16RedditFoundation22LiquidGlassEnvironmentV7currentACvgZ'; do
+  grep -qF -- "$symbol" "$work/app-imports" || fail "the app's own binary no longer calls $symbol (see src/LiquidGlass.m)"
+done
 
 # 2. Compare with the baseline
 {
