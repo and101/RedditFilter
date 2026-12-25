@@ -242,6 +242,22 @@ static NSString *RFWithoutLinkTargets(NSString *markdown) {
                                     withTemplate:@"]"];
 }
 
+// The text without the line Show removed puts above it ("Removed by moderators", ArchiveRestore.m), which
+// isn't the author's.
+static NSString *RFWithoutArchiveLabel(NSString *markdown) {
+  static NSRegularExpression *label;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    label = [NSRegularExpression
+        regularExpressionWithPattern:@"^\\*(?:Deleted(?: post)?|Removed(?: by (?:moderators|AutoModerator|Reddit))?)"
+                                     @"(?: \u00b7 (?:Recovered|Not in the archive))?\\*(?:\n\n|$)"
+                             options:0
+                               error:NULL];
+  });
+  if (![markdown hasPrefix:@"*"]) return markdown;
+  return [label stringByReplacingMatchesInString:markdown options:0 range:NSMakeRange(0, markdown.length) withTemplate:@""];
+}
+
 // The full text of a post or comment: its title (posts only) and its whole body.
 static BOOL RFContentMatchesKeywords(NSDictionary *node, NSRegularExpression *regex) {
   NSMutableArray<NSString *> *texts = [NSMutableArray array];
@@ -249,7 +265,7 @@ static BOOL RFContentMatchesKeywords(NSDictionary *node, NSRegularExpression *re
   if (title) [texts addObject:title];
   NSDictionary *content = RFDict(node[@"content"]);
   NSString *body = RFString(content[@"markdown"]) ?: RFString(content[@"preview"]);
-  if (body) [texts addObject:RFWithoutLinkTargets(body)];
+  if (body) [texts addObject:RFWithoutLinkTargets(RFWithoutArchiveLabel(body))];
   return RFTextsMatchKeywords(texts, regex);
 }
 
@@ -266,7 +282,6 @@ static BOOL RFHasNSFWIndicator(id object) {
   return NO;
 }
 
-// Returns YES if it changed anything.
 // The copy of a deleted post that Show removed pins above its comments (ArchiveRestore.m).
 static BOOL RFIsArchivedPostComment(NSDictionary *comment) {
   return [RFString(comment[@"id"]) hasPrefix:@"t1_rf"] &&
@@ -292,6 +307,7 @@ static BOOL RFIsAdCard(NSDictionary *card) {
   return NO;
 }
 
+// Returns YES if it changed anything.
 static BOOL RFFilterNode(id object, const RFContext *ctx) {
   NSMutableDictionary *node = RFMutableDict(object);
   NSString *type = RFString(node[@"__typename"]);

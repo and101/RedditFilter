@@ -431,7 +431,7 @@ static void RFArchiveDeletedPostDecision(NSURLSession *session, NSURLRequest *re
   };
   @synchronized(waiting) {
     NSDictionary *kept = decided[key];
-    if (kept && -[kept[@"at"] timeIntervalSinceNow] < 600) return hand(kept);
+    if (kept && -[kept[@"at"] timeIntervalSinceNow] < [kept[@"for"] doubleValue]) return hand(kept);
     BOOL first = !waiting[key];
     if (first) waiting[key] = [NSMutableArray array];
     [waiting[key] addObject:hand];
@@ -451,12 +451,16 @@ static void RFArchiveDeletedPostDecision(NSURLSession *session, NSURLRequest *re
     NSMutableDictionary *decision = [NSMutableDictionary dictionaryWithObject:[NSDate date] forKey:@"at"];
     if (decisionCopy) decision[@"copy"] = decisionCopy;
     if (decisionLive) decision[@"live"] = decisionLive;
+    // With no answer from the archive, only long enough for the post and its comments to agree, so asking
+    // again (its button comes back after a couple of seconds, ArchiveAsk.x) looks it up again.
+    BOOL answered = decisionCopy || [RFArchiveWithoutCopy(@[ postName ]) containsObject:postName];
+    decision[@"for"] = answered ? @600 : @2;
     NSArray *blocks;
     @synchronized(waiting) {
       blocks = waiting[key];
       [waiting removeObjectForKey:key];
       for (NSString *old in [decided allKeys])
-        if (-[decided[old][@"at"] timeIntervalSinceNow] >= 600) [decided removeObjectForKey:old];
+        if (-[decided[old][@"at"] timeIntervalSinceNow] >= [decided[old][@"for"] doubleValue]) [decided removeObjectForKey:old];
       if (keep) decided[key] = decision;
     }
     for (void (^block)(NSDictionary *) in blocks) block(decision);
@@ -787,6 +791,8 @@ static BOOL RFIsAPIHost(NSString *host) {
     BOOL ask = prefs.archiveAsk, details = [operation isEqualToString:@"FeedPostDetailsByIds"];
     BOOL comments = [operation isEqualToString:@"PostInfoByIdComments"];
     NSString *postId = [commentVariables[@"id"] isKindOfClass:NSString.class] ? commentVariables[@"id"] : nil;
+    // What the button says goes by what was asked for after its tap, not a request already on its way.
+    BOOL afterTap = ask && !details && RFArchiveAskAllows(postId);
     NSURLSession *session = self;
     void (^appHandler)(NSData *, NSURLResponse *, NSError *) = completionHandler;
     completionHandler = ^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -801,9 +807,10 @@ static BOOL RFIsAPIHost(NSString *host) {
         RFArchiveAskNoteMissing(postId, missing);
         return appHandler(data, response, error);
       }
-      if (asked && comments && !missing.count) {
-        if (RFIsOK(response, error)) RFArchiveAskFinished(postId, YES, NO);
-        else RFArchiveAskFailed(postId);
+      if (afterTap && !missing.count) {
+        if (RFIsOK(response, error)) RFArchiveAskFinished(postId, comments, YES, NO);
+        // The app cancels a request to send another.
+        else if (error.code != NSURLErrorCancelled) RFArchiveAskFailed(postId);
       }
       if (!missing.count) return appHandler(data, response, error);
       // Handed back on the queue the app expects it on.
@@ -846,11 +853,11 @@ static BOOL RFIsAPIHost(NSString *host) {
           NSUInteger before = missing.count, after = RFArchiveMissingNames(restored).count;
           RFArchiveNote(RFArchiveEventRestored, before > after ? before - after : 0);
         }
-        if (asked && comments) {
+        if (afterTap) {
           NSMutableSet *unanswered = [NSMutableSet setWithArray:missing];
           [unanswered minusSet:[NSSet setWithArray:found.allKeys ?: @[]]];
           [unanswered minusSet:RFArchiveWithoutCopy(missing)];
-          RFArchiveAskFinished(postId, !unanswered.count, restored != nil);
+          RFArchiveAskFinished(postId, comments, !unanswered.count, restored != nil);
         }
         // What the archive doesn't have says so (after the count above, which it isn't part of).
         NSData *labelled = RFArchiveLabelled(restored ?: data, RFArchiveWithoutCopy(missing));

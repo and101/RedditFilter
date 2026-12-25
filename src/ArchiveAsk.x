@@ -21,11 +21,24 @@ static const double kRFAskDeadline = 15.0;
 - (UIScrollView *)majorContentScrollView;
 @end
 
+// A tap on the button, and how its post and comments answers went.
+@interface RFAskPermission : NSObject {
+@public
+  BOOL postMissing; // the post itself was, so its answer counts too
+  BOOL postIn, postAnswered, postRecovered;
+  BOOL commentsIn, commentsAnswered, commentsRecovered;
+  BOOL told; // the button has said how it went
+}
+@end
+@implementation RFAskPermission
+@end
+
 #pragma mark - What's missing and allowed (any thread)
 
 static BOOL gAskOn;
 static NSMutableOrderedSet<NSString *> *gAskMissing; // posts with something missing, newest last
-static NSMapTable<NSString *, id> *gAskAllowed;      // {post: the permission its screen holds}
+static NSMutableSet<NSString *> *gAskGone;           // those of them that are missing themselves
+static NSMapTable<NSString *, RFAskPermission *> *gAskAllowed; // {post: the permission its screen holds}
 
 static NSObject *RFAskLock(void) {
   static NSObject *lock;
@@ -33,6 +46,7 @@ static NSObject *RFAskLock(void) {
   dispatch_once(&once, ^{
     lock = [NSObject new];
     gAskMissing = [NSMutableOrderedSet orderedSet];
+    gAskGone = [NSMutableSet set];
     gAskAllowed = [NSMapTable strongToWeakObjectsMapTable];
   });
   return lock;
@@ -58,9 +72,10 @@ typedef NS_ENUM(NSInteger, RFAskState) { RFAskOffered, RFAskWorking, RFAskMessag
 static __weak UIViewController *gAskScreen; // the post page showing
 static __weak UIButton *gAskButton;
 static NSUInteger gAskTap; // counts taps, so an old deadline does nothing
-static const char kRFAskPermissionKey = 0, kRFAskWatchKey = 0;
+static const char kRFAskPermissionKey = 0, kRFAskWatchKey = 0, kRFAskBottomKey = 0;
 
 static void RFAskUpdate(void);
+static void RFAskOutOfTime(NSString *post);
 
 static NSString *RFAskPostOf(UIViewController *screen) {
   id post = [screen respondsToSelector:@selector(initialPostPk)] ? [(RFAskPostScreen *)screen initialPostPk] : nil;
@@ -168,16 +183,17 @@ static void RFAskSay(NSString *message) {
   UIRefreshControl *refresh = RFAskListOf(screen).refreshControl;
   if (!post || !refresh) return;
   // Held by the page, so it ends with it.
-  NSObject *permission = [NSObject new];
+  RFAskPermission *permission = [RFAskPermission new];
   objc_setAssociatedObject(screen, &kRFAskPermissionKey, permission, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   @synchronized(RFAskLock()) {
+    permission->postMissing = [gAskGone containsObject:post];
     [gAskAllowed setObject:permission forKey:post];
   }
   RFAskSetLook(button, RFAskWorking, @"Looking…");
   NSUInteger tap = ++gAskTap;
   [refresh sendActionsForControlEvents:UIControlEventValueChanged];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRFAskDeadline * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-    if (tap == gAskTap && button.tag == RFAskWorking) RFArchiveAskFailed(post);
+    if (tap == gAskTap && button.tag == RFAskWorking) RFAskOutOfTime(post);
   });
 }
 @end
@@ -188,6 +204,23 @@ static UIButton *RFAskMakeButton(void) {
   [button addTarget:RFAskButtonTarget.class action:@selector(ask:) forControlEvents:UIControlEventTouchUpInside];
   button.translatesAutoresizingMaskIntoConstraints = NO;
   return button;
+}
+
+// Above the comment bar, and above "Back to where you were" while that's there too.
+static CGFloat RFAskBottom(void) { return RFScreenRestoreOffersJump() ? -128 : -72; }
+
+static void RFAskPlace(void) {
+  UIButton *button = gAskButton;
+  NSLayoutConstraint *bottom = button ? objc_getAssociatedObject(button, &kRFAskBottomKey) : nil;
+  if (!bottom || bottom.constant == RFAskBottom()) return;
+  bottom.constant = RFAskBottom();
+  [UIView animateWithDuration:0.25
+                        delay:0
+                      options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                   animations:^{
+                     [button.superview layoutIfNeeded];
+                   }
+                   completion:nil];
 }
 
 // Shows or takes away the button on the post page that's showing.
@@ -209,12 +242,10 @@ static void RFAskUpdate(void) {
   gAskButton = button;
   RFAskSetLook(button, RFAskOffered, @"Show removed");
   [container addSubview:button];
-  // Above the comment bar, and above "Back to where you were" when that's there too.
-  [NSLayoutConstraint activateConstraints:@[
-    [button.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
-    [button.bottomAnchor constraintEqualToAnchor:container.safeAreaLayoutGuide.bottomAnchor
-                                        constant:RFScreenRestoreOffersJump() ? -128 : -72],
-  ]];
+  NSLayoutConstraint *bottom = [button.bottomAnchor constraintEqualToAnchor:container.safeAreaLayoutGuide.bottomAnchor
+                                                                   constant:RFAskBottom()];
+  objc_setAssociatedObject(button, &kRFAskBottomKey, bottom, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  [NSLayoutConstraint activateConstraints:@[ [button.centerXAnchor constraintEqualToAnchor:container.centerXAnchor], bottom ]];
   UIScrollView *list = RFAskListOf(screen);
   if (list)
     objc_setAssociatedObject(button, &kRFAskWatchKey, [[RFAskScrollWatch alloc] initWithList:list button:button],
@@ -249,7 +280,11 @@ void RFArchiveAskNoteMissing(NSString *post, NSArray<NSString *> *names) {
   @synchronized(RFAskLock()) {
     [gAskMissing removeObject:post];
     [gAskMissing addObject:post];
-    while (gAskMissing.count > kRFAskPosts) [gAskMissing removeObjectAtIndex:0];
+    if ([names containsObject:post]) [gAskGone addObject:post];
+    while (gAskMissing.count > kRFAskPosts) {
+      [gAskGone removeObject:gAskMissing.firstObject];
+      [gAskMissing removeObjectAtIndex:0];
+    }
   }
   RFAskOnMain(^{
     RFAskUpdate();
@@ -266,6 +301,7 @@ static void RFAskEnd(NSString *post, BOOL keep, NSString *message) {
         if (post) [gAskMissing addObject:post];
       } else {
         [gAskMissing removeObject:post];
+        [gAskGone removeObject:post];
       }
     }
     if (!showing) return RFAskUpdate();
@@ -275,11 +311,51 @@ static void RFAskEnd(NSString *post, BOOL keep, NSString *message) {
   });
 }
 
-void RFArchiveAskFinished(NSString *post, BOOL answered, BOOL recovered) {
+static void RFAskTell(NSString *post, BOOL answered, BOOL recovered) {
   RFAskEnd(post, !answered, !answered ? @"The archive didn't answer" : recovered ? nil : @"Nothing in the archive");
 }
 
-void RFArchiveAskFailed(NSString *post) { RFAskEnd(post, YES, @"Couldn't load the comments"); }
+void RFArchiveAskFinished(NSString *post, BOOL comments, BOOL answered, BOOL recovered) {
+  if (![post isKindOfClass:NSString.class]) return;
+  @synchronized(RFAskLock()) {
+    RFAskPermission *permission = [gAskAllowed objectForKey:post];
+    if (!permission) return; // its page has been left
+    if (permission->told) {
+      // More comments, loaded later on: only worth saying when they have to be asked about again.
+      if (answered) return;
+      recovered = NO;
+    } else {
+      if (comments) {
+        permission->commentsIn = YES;
+        permission->commentsAnswered = answered;
+        permission->commentsRecovered = recovered;
+      } else {
+        permission->postIn = YES;
+        permission->postAnswered = answered;
+        permission->postRecovered = recovered;
+      }
+      if (!permission->commentsIn || (permission->postMissing && !permission->postIn)) return;
+      permission->told = YES;
+      answered = permission->commentsAnswered && (!permission->postIn || permission->postAnswered);
+      recovered = permission->commentsRecovered || permission->postRecovered;
+    }
+  }
+  RFAskTell(post, answered, recovered);
+}
+
+void RFArchiveAskFailed(NSString *post) { RFAskEnd(post, YES, @"Couldn't load the page"); }
+
+// The page took too long. With only the post still to come, what its comments brought back counts.
+static void RFAskOutOfTime(NSString *post) {
+  BOOL recovered;
+  @synchronized(RFAskLock()) {
+    RFAskPermission *permission = [gAskAllowed objectForKey:post];
+    recovered = permission && permission->commentsIn && permission->commentsAnswered && permission->commentsRecovered;
+    if (recovered) permission->told = YES;
+  }
+  if (recovered) RFAskTell(post, YES, YES);
+  else RFArchiveAskFailed(post);
+}
 
 #pragma mark - Post pages
 
@@ -294,6 +370,12 @@ void RFArchiveAskFailed(NSString *post) { RFAskEnd(post, YES, @"Couldn't load th
 %end
 
 %ctor {
+  [NSNotificationCenter.defaultCenter addObserverForName:RFScreenRestoreJumpDidChangeNotification
+                                                  object:nil
+                                                   queue:nil
+                                              usingBlock:^(NSNotification *note) {
+                                                RFAskPlace();
+                                              }];
   Class screen = NSClassFromString(kRFAskPostClass);
   if ([screen isSubclassOfClass:UIViewController.class]) %init(RFAskScreenHooks, RFAskPostScreen = screen);
 }

@@ -1427,6 +1427,8 @@ static BOOL RFScrollComments(UIViewController *post, NSDictionary *plan);
 @interface RFJumpButton : NSObject
 @end
 
+NSNotificationName const RFScreenRestoreJumpDidChangeNotification = @"RFScreenRestoreJumpDidChange";
+
 static UIButton *gJumpButton;
 static NSTimer *gJumpTimer;
 static NSDate *gJumpStart, *gJumpOffered;
@@ -1449,6 +1451,7 @@ static void RFHideJump(NSTimeInterval delay) {
       }
       completion:^(BOOL finished) {
         [button removeFromSuperview];
+        [NSNotificationCenter.defaultCenter postNotificationName:RFScreenRestoreJumpDidChangeNotification object:nil];
       }];
 }
 
@@ -1667,6 +1670,7 @@ static void RFOfferJump(NSInteger tries) {
   button.center = CGPointMake(container.bounds.size.width / 2,
                               container.bounds.size.height - container.safeAreaInsets.bottom - 72 - button.bounds.size.height / 2);
   button.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin;
+  [NSNotificationCenter.defaultCenter postNotificationName:RFScreenRestoreJumpDidChangeNotification object:nil];
   if (!UIAccessibilityIsReduceMotionEnabled()) {
     button.alpha = 0;
     button.transform = CGAffineTransformMakeTranslation(0, 12);

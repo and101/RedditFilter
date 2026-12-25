@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs tests/NetworkTests.m in the iOS Simulator: the real network hook from src/Tweak.xm against stubbed
-# Reddit responses. Needs Xcode, Theos (for its Logos preprocessor) and a booted simulator, or pass a
-# simulator's ID. Built with DEBUG_MENU's flag for the login notes (the tests turn Diagnostics on), and as a
+# Reddit responses, with Show removed's archive (src/ArchiveRestore.m) and button (src/ArchiveAsk.x). Needs
+# Xcode, Theos (for its Logos preprocessor) and a booted simulator, or pass a simulator's ID. Built with DEBUG_MENU's flag for the login notes (the tests turn Diagnostics on), and as a
 # sideloaded build, so the app's own password login is tested with a stand-in for the browser sheet.
 # Also runs tests/ColoredCommentsTests.mm on the color rules in src/ColoredComments.x, and tests of the hooks
 # in src/ArticleSafari.x, src/NotificationsPrompt.x, src/ProfileCommentsRefresh.x and src/LiquidGlass.m.
@@ -18,11 +18,16 @@ flags="-target arm64-apple-ios16.0-simulator -fobjc-arc -Isrc -Isrc/include -DRE
 "$THEOS/bin/logos.pl" -c generator=internal src/Tweak.xm >"$test_dir/Tweak.mm"
 xcrun --sdk iphonesimulator clang++ $flags -Wno-module-import-in-extern-c -c "$test_dir/Tweak.mm" -o "$test_dir/Tweak.o"
 "$THEOS/bin/logos.pl" -c generator=internal src/TrackerBlock.x >"$test_dir/TrackerBlock.m"
-xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework Network -lc++ \
-  -DRF_VERSION='"1.3.4"' src/FeedCache.m src/SavedPosts.m src/ProfileFavourites.m src/JSONFilter.m src/RFStats.m src/Redgifs.m src/UpdateChecker.m src/RFVersion.m src/LiquidGlass.m RedditSideloadFix/fishhook/fishhook.c tests/NetworkTests.m \
-  "$test_dir/TrackerBlock.m" -x objective-c src/DebugMenu.x -x none "$test_dir/Tweak.o" \
+"$THEOS/bin/logos.pl" -c generator=internal src/ArchiveAsk.x >"$test_dir/ArchiveAsk.m"
+xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework CoreGraphics -framework Network -lc++ \
+  -DRF_VERSION='"1.3.4"' src/ArchiveRestore.m src/FeedCache.m src/SavedPosts.m src/ProfileFavourites.m src/JSONFilter.m src/RFStats.m src/Redgifs.m src/UpdateChecker.m src/RFVersion.m src/LiquidGlass.m RedditSideloadFix/fishhook/fishhook.c tests/NetworkTests.m \
+  "$test_dir/TrackerBlock.m" "$test_dir/ArchiveAsk.m" -x objective-c src/DebugMenu.x -x none "$test_dir/Tweak.o" \
   -o "$test_dir/NetworkTests"
+cp "$test_dir/NetworkTests" "$test_dir/ShowRemovedTests"
+xcrun simctl spawn "$device" "$test_dir/ShowRemovedTests" show-removed &
+show_removed=$!
 xcrun simctl spawn "$device" "$test_dir/NetworkTests"
+wait $show_removed
 
 "$THEOS/bin/logos.pl" -c generator=internal src/ColoredComments.x >"$test_dir/ColoredComments.mm"
 xcrun --sdk iphonesimulator clang++ $flags -framework UIKit -framework CoreGraphics -DCOLORED_COMMENTS_SOURCE="\"$test_dir/ColoredComments.mm\"" \

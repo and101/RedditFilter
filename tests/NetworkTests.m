@@ -3,6 +3,7 @@
 // Drives the real NSURLSession hook from Tweak.xm against stubbed Reddit responses, to check that a
 // feed page is handed to the app once, and never held back long by RedditFilter's extra requests.
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "DebugMenu.h"
 #import "FeedCache.h"
@@ -34,31 +35,11 @@ void RFScreenRestoreCustomFeedRequest(NSURLRequest *request) {}
 void RFScreenRestoreFeedPage(NSString *operation, NSURLRequest *request) {}
 void RFScreenRestoreForgetComments(void) {}
 
-// Show removed posts and comments asks a public archive (ArchiveRestore.m), which isn't part of this test.
-// For "Only when asked": what's missing from every page, the posts allowed, and how often the archive was asked.
-static NSArray *gArchiveMissing;
-static BOOL gArchiveAllowed;
-static NSUInteger gArchiveAsked, gAskNoted, gAskFinished;
-NSArray<NSString *> *RFArchiveMissingNames(NSData *data) { return gArchiveMissing ?: @[]; }
-void RFArchiveSetObserver(void (*observer)(RFArchiveEvent event, NSUInteger count)) {}
-void RFArchiveNote(RFArchiveEvent event, NSUInteger count) {}
-NSData *RFArchiveRestored(NSData *data, NSDictionary *archived) { return nil; }
-NSData *RFArchiveRestoredPage(NSData *data, NSDictionary *archived, BOOL firstPage) { return nil; }
-NSData *RFArchiveRestoredPostPage(NSData *data, NSDictionary *archived, BOOL firstPage, NSDictionary *livePost, BOOL postAnswer) { return nil; }
-BOOL RFArchiveCanShowWhole(NSData *data, NSDictionary *copy, NSDictionary *livePost) { return NO; }
-NSDictionary *RFArchiveDeletedPostCommunity(NSData *data) { return nil; }
-NSDictionary *RFArchiveLivePostTemplate(NSData *data, NSString *communityId) { return nil; }
-void RFArchiveFetchCommunityPosts(NSString *community, void (^completion)(NSArray *names)) { completion(nil); }
-void RFArchiveFetch(NSArray<NSString *> *names, void (^completion)(NSDictionary *found)) { gArchiveAsked++; completion(@{}); }
-NSDictionary *RFArchiveCachedCopies(NSArray *names) { return @{}; }
-NSSet *RFArchiveWithoutCopy(NSArray *names) { return [NSSet set]; }
-NSData *RFArchiveLabelled(NSData *data, NSSet *names) { return nil; }
-void RFArchiveAskSetOn(BOOL on) {}
-BOOL RFArchiveAskAllows(NSString *post) { return gArchiveAllowed && [post isEqual:@"t3_ask"]; }
-void RFArchiveAskNoteMissing(NSString *post, NSArray *names) { gAskNoted += [post isEqual:@"t3_ask"] && names.count; }
-void RFArchiveAskFinished(NSString *post, BOOL answered, BOOL recovered) { gAskFinished += [post isEqual:@"t3_ask"]; }
-void RFArchiveAskFailed(NSString *post) {}
-void RFArchiveFetchUserPage(NSString *kind, NSString *username, double after, double before, NSUInteger limit, void (^completion)(NSArray *items)) { completion(nil); }
+// "Only when asked" (ArchiveAsk.x) puts its button above this one of ScreenRestore.x's.
+NSNotificationName const RFScreenRestoreJumpDidChangeNotification = @"RFScreenRestoreJumpDidChange";
+static BOOL gOffersJump;
+UIButtonConfiguration *RFScreenRestoreButtonConfiguration(void) { return [UIButtonConfiguration filledButtonConfiguration]; }
+BOOL RFScreenRestoreOffersJump(void) { return gOffersJump; }
 // Hidden profiles fill profiles from the archive (ArchiveProfiles.m), which isn't part of this test.
 NSDictionary *RFArchiveRequestVariables(NSURLRequest *request) {
   id body = request.HTTPBody.length ? [NSJSONSerialization JSONObjectWithData:request.HTTPBody options:0 error:NULL] : nil;
@@ -402,12 +383,275 @@ static void TestPasswordLogin(NSURLSession *session) {
   gBrowserSession = nil;
 }
 
-int main(void) {
+#pragma mark - Show removed
+
+// Reddit's post page, as far as ArchiveAsk.x needs it: a post, and a list that can be pulled to refresh.
+static void (^gPulled)(void);
+@interface RFTestRefresh : UIRefreshControl
+@end
+@implementation RFTestRefresh
+- (void)sendActionsForControlEvents:(UIControlEvents)events { gPulled(); }
+@end
+__attribute__((objc_runtime_name("PDP_Impl.PDPViewController")))
+@interface RFTestPostPage : UIViewController
+@property(nonatomic, copy) NSString *initialPostPk;
+@property(nonatomic) UIScrollView *majorContentScrollView;
+@end
+@implementation RFTestPostPage
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.majorContentScrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+  self.majorContentScrollView.refreshControl = [RFTestRefresh new];
+  [self.view addSubview:self.majorContentScrollView];
+}
+@end
+
+static void RunFor(NSTimeInterval seconds) { [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
+
+static UIButton *AskButton(UIViewController *page) {
+  for (UIView *view in page.view.subviews.reverseObjectEnumerator)
+    if ([view isKindOfClass:UIButton.class]) return (UIButton *)view;
+  return nil;
+}
+
+// Loads one of a post page's answers the way the app does, off the main thread.
+static NSURLSessionDataTask *LoadPart(NSURLSession *session, NSString *operation, NSString *post, void (^done)(NSDictionary *answer, NSError *error)) {
+  NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://gql-fed.reddit.com/"]];
+  request.HTTPMethod = @"POST";
+  [request setValue:operation forHTTPHeaderField:@"X-APOLLO-OPERATION-NAME"];
+  [request setValue:@"loid-test" forHTTPHeaderField:@"x-reddit-loid"];
+  request.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"operationName" : operation, @"variables" : @{@"id" : post}} options:0 error:NULL];
+  NSURLSessionDataTask *task = [session dataTaskWithRequest:request
+                                          completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                                            NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+                                            dispatch_async(dispatch_get_main_queue(), ^{
+                                              if (done) done(json[@"data"][@"postInfoById"], error);
+                                            });
+                                          }];
+  [task resume];
+  return task;
+}
+
+static NSDictionary *TestComment(NSString *name, NSString *text, NSString *removedBy) {
+  return @{@"depth" : @0, @"node" : @{@"__typename" : @"Comment", @"id" : name, @"isRemoved" : @(removedBy != nil),
+                                      @"removedByCategory" : removedBy ?: NSNull.null,
+                                      @"authorInfo" : @{@"__typename" : @"Redditor", @"id" : @"t2_a", @"displayName" : @"a"},
+                                      @"content" : @{@"__typename" : @"Content", @"markdown" : text, @"preview" : text, @"richtext" : @"{}"}}};
+}
+
+static NSDictionary *With(NSDictionary *base, NSDictionary *more) {
+  NSMutableDictionary *all = [base mutableCopy];
+  [all addEntriesFromDictionary:more];
+  return all;
+}
+
+// "Show removed" and "Only when asked", from the button to the archive and back: the real hook, ArchiveRestore.m
+// and ArchiveAsk.x, against a stand-in archive.
+static void TestShowRemoved(NSURLSession *session) {
+  NSDictionary *community = @{@"__typename" : @"Subreddit", @"id" : @"t5_x", @"name" : @"x", @"prefixedName" : @"r/x", @"type" : @"PUBLIC",
+                              @"isQuarantined" : @NO, @"activeCount" : @0, @"allowedPostTypes" : @[ @"TEXT" ]};
+  NSDictionary *live = @{
+    @"__typename" : @"SubredditPost", @"id" : @"t3_live", @"title" : @"Live", @"permalink" : @"/r/x/comments/live/live/",
+    @"url" : @"https://www.reddit.com/r/x/comments/live/live/", @"createdAt" : @"2026-12-01T21:50:44.925000+0000", @"commentCount" : @1,
+    @"score" : @1, @"isHidden" : @NO, @"isSelfPost" : @YES, @"removedByCategory" : NSNull.null, @"media" : NSNull.null,
+    @"outboundLink" : @{@"__typename" : @"OutboundLink", @"url" : @"https://www.reddit.com/r/x/comments/live/live/"},
+    @"content" : @{@"__typename" : @"Content", @"markdown" : @"Live", @"preview" : @"Live", @"richtext" : @"{}", @"richtextMedia" : @[]},
+    @"authorInfo" : @{@"__typename" : @"Redditor", @"id" : @"t2_l", @"displayName" : @"l", @"attributes" : @{
+      @"__typename" : @"RedditorAttributes", @"redditHandleInfo" : @{@"__typename" : @"RedditorHandleInfo", @"username" : @"l"}}},
+    @"subreddit" : community,
+  };
+  NSDictionary *(^removed)(NSString *) = ^(NSString *name) {
+    return With(live, @{@"id" : name, @"title" : @"[ Removed by moderator ]", @"removedByCategory" : @"MODERATOR", @"content" : NSNull.null});
+  };
+  NSDictionary *(^deleted)(NSString *) = ^(NSString *name) {
+    return @{@"__typename" : @"DeletedSubredditPost", @"id" : name, @"title" : @"[deleted by user]", @"commentCount" : @1,
+             @"createdAt" : @"2025-09-23T13:23:31.765000+0000", @"isSelfPost" : @YES, @"url" : NSNull.null,
+             @"subreddit" : @{@"__typename" : @"Subreddit", @"id" : @"t5_x", @"name" : @"x"}};
+  };
+  NSDictionary *posts = @{
+    @"t3_live" : live, @"t3_rem" : removed(@"t3_rem"), @"t3_remlate" : removed(@"t3_remlate"), @"t3_unknown" : removed(@"t3_unknown"),
+    @"t3_del" : deleted(@"t3_del"), @"t3_deldown" : deleted(@"t3_deldown"),
+    @"t3_label" : With(live, @{@"id" : @"t3_label"}), @"t3_cancel" : With(live, @{@"id" : @"t3_cancel"}),
+  };
+  NSDictionary *fine = TestComment(@"t1_fine", @"Fine", nil);
+  NSDictionary *trees = @{
+    @"t3_label" : @[ TestComment(@"t1_nocopy", @"[removed]", @"MODERATOR"), TestComment(@"t1_copy", @"[removed]", @"MODERATOR"), fine ],
+    @"t3_cancel" : @[ TestComment(@"t1_copy", @"[removed]", @"MODERATOR"), fine ],
+  };
+  NSDictionary *(^kept)(NSString *) = ^(NSString *name) {
+    return @{@"id" : name, @"title" : @"Real title", @"selftext" : @"Real text", @"author" : @"p", @"author_fullname" : @"t2_p", @"is_self" : @YES};
+  };
+  NSDictionary *archive = @{
+    @"rem" : kept(@"rem"), @"remlate" : kept(@"remlate"), @"del" : kept(@"del"), @"deldown" : kept(@"deldown"),
+    @"copy" : @{@"id" : @"copy", @"body" : @"Real comment", @"author" : @"p", @"author_fullname" : @"t2_p"},
+  };
+  __block BOOL archiveUp = YES;
+  __block NSUInteger asked = 0;
+  __block NSTimeInterval postDelay = 0.01, commentsDelay = 0.01;
+  gRoute = ^NSArray *(NSString *operation, NSDictionary *body, NSURL *url) {
+    if ([url.host containsString:@"arctic-shift"]) {
+      asked++;
+      if (!archiveUp) return nil;
+      if ([url.path containsString:@"search"]) return @[ @200, @0.01, @{@"data" : @[ @{@"id" : @"live", @"author" : @"l"} ]} ];
+      NSMutableArray *found = [NSMutableArray array];
+      for (NSURLQueryItem *item in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems)
+        if ([item.name isEqual:@"ids"])
+          for (NSString *name in [item.value componentsSeparatedByString:@","]) {
+            NSDictionary *copy = archive[[name hasPrefix:@"t"] && [name containsString:@"_"] ? [name substringFromIndex:3] : name];
+            if (copy) [found addObject:copy];
+          }
+      return @[ @200, @0.01, @{@"data" : found} ];
+    }
+    NSString *name = body[@"variables"][@"id"];
+    NSDictionary *post = posts[name];
+    if ([operation isEqual:@"PostInfoById"]) return @[ @200, @(postDelay), @{@"data" : @{@"postInfoById" : post}} ];
+    if ([operation isEqual:@"PostInfoByIdComments"]) {
+      // Only a reference to the post, unless its author deleted it.
+      NSDictionary *holder = [post[@"__typename"] isEqual:@"SubredditPost"] ? @{@"__typename" : @"SubredditPost", @"id" : name} : post;
+      return @[ @200, @(commentsDelay), @{@"data" : @{@"postInfoById" : With(holder, @{@"commentForest" : @{@"trees" : trees[name] ?: @[ fine ]}})}} ];
+    }
+    return @[ @200, @0.01, @{@"data" : @{@"postsInfoByIds" : @[ removed(@"t3_rem") ]}} ];
+  };
+
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  [defaults setBool:YES forKey:kRedditFilterArchiveRestore];
+  [defaults setBool:YES forKey:kRedditFilterArchiveAsk];
+  RFReloadPreferences();
+  UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 402, 874)];
+  __block NSDictionary *post = nil, *comments = nil;
+  __block RFTestPostPage *page = nil;
+  void (^load)(void) = ^{
+    post = comments = nil;
+    LoadPart(session, @"PostInfoById", page.initialPostPk, ^(NSDictionary *answer, NSError *error) { post = answer; });
+    LoadPart(session, @"PostInfoByIdComments", page.initialPostPk, ^(NSDictionary *answer, NSError *error) { comments = answer; });
+  };
+  gPulled = load;
+  void (^open)(NSString *) = ^(NSString *name) {
+    [page.view removeFromSuperview];
+    page = [RFTestPostPage new];
+    page.initialPostPk = name;
+    page.view.frame = window.bounds;
+    [window addSubview:page.view];
+    [page viewDidAppear:NO];
+    load();
+    RunFor(0.3);
+  };
+  // Taps the button, and waits for it to say something else than that it's looking.
+  NSString * (^tap)(void) = ^NSString * {
+    UIButton *button = AskButton(page);
+    Check([button.configuration.title isEqual:@"Show removed"], [NSString stringWithFormat:@"%@ offers to look: %@", page.initialPostPk, button.configuration.title]);
+    [NSClassFromString(@"RFAskButtonTarget") performSelector:@selector(ask:) withObject:button];
+    Check([button.configuration.title isEqual:@"Looking…"], @"The button says it's looking");
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+    while (AskButton(page) == button && button.alpha > 0 && [button.configuration.title isEqual:@"Looking…"] && deadline.timeIntervalSinceNow > 0) RunFor(0.02);
+    NSString *said = button.alpha > 0 && AskButton(page) == button ? button.configuration.title : @"(gone)";
+    RunFor(0.1);
+    return said;
+  };
+  void (^expect)(NSString *, NSString *) = ^(NSString *said, NSString *want) {
+    Check([said isEqual:want], [NSString stringWithFormat:@"%@: the button says \"%@\", not \"%@\"", page.initialPostPk, want, said]);
+  };
+
+  // Nothing goes to the archive until the button's tapped. Details of posts on a feed never do.
+  open(@"t3_rem");
+  RFTiming timing;
+  LoadOperation(session, @"FeedPostDetailsByIds", @{}, 0, &timing);
+  Check(asked == 0 && [post[@"title"] hasPrefix:@"[ Removed"], @"Nothing's asked before the tap");
+  // A post that was removed itself, with nothing missing from its comments: whichever comes first.
+  expect(tap(), @"(gone)");
+  Check(asked > 0 && [post[@"title"] isEqual:@"Real title"], @"The tap brings the removed post back");
+  open(@"t3_remlate");
+  postDelay = 0.5;
+  expect(tap(), @"(gone)");
+  Check([post[@"title"] isEqual:@"Real title"], @"The button waits for the post when its comments come first");
+  postDelay = 0.01;
+  // One its author deleted, made whole on its page. Its comments answer stays as it was.
+  open(@"t3_del");
+  expect(tap(), @"(gone)");
+  Check([post[@"__typename"] isEqual:@"SubredditPost"] && [post[@"title"] isEqual:@"Real title"], @"The tap brings the deleted post back");
+  // One the archive doesn't have.
+  open(@"t3_unknown");
+  expect(tap(), @"Nothing in the archive");
+
+  // Down for the first tap, back for the second.
+  open(@"t3_deldown");
+  archiveUp = NO;
+  expect(tap(), @"The archive didn't answer");
+  archiveUp = YES;
+  asked = 0;
+  RunFor(2.4); // until the button offers again
+  expect(tap(), @"(gone)");
+  Check(asked > 0 && [post[@"title"] isEqual:@"Real title"], @"Tapping again asks the archive again");
+
+  // A request from before the tap, cancelled after it, doesn't end the tap.
+  open(@"t3_cancel");
+  commentsDelay = 1;
+  __block NSInteger code = 0;
+  NSURLSessionDataTask *early = LoadPart(session, @"PostInfoByIdComments", @"t3_cancel", ^(NSDictionary *answer, NSError *error) { code = error.code; });
+  RunFor(0.1);
+  commentsDelay = 0.3;
+  gPulled = ^{
+    load();
+    [early cancel];
+  };
+  expect(tap(), @"(gone)");
+  Check(code == NSURLErrorCancelled && [comments[@"commentForest"][@"trees"][0][@"node"][@"content"][@"markdown"] hasSuffix:@"Real comment"],
+        @"The comments come back after an earlier request is cancelled");
+  gPulled = load;
+  commentsDelay = 0.01;
+
+  // The button moves above "Back to where you were" whenever that comes, and back down.
+  open(@"t3_label");
+  UIButton *button = AskButton(page);
+  [page.view layoutIfNeeded];
+  CGFloat low = CGRectGetMaxY(button.frame);
+  gOffersJump = YES;
+  [NSNotificationCenter.defaultCenter postNotificationName:RFScreenRestoreJumpDidChangeNotification object:nil];
+  Check(button && CGRectGetMaxY(button.frame) == low - 56, @"Show removed makes room for the other button");
+  gOffersJump = NO;
+  [NSNotificationCenter.defaultCenter postNotificationName:RFScreenRestoreJumpDidChangeNotification object:nil];
+  Check(CGRectGetMaxY(button.frame) == low, @"It goes back down when the other has gone");
+
+  // With Filter comments too, a keyword is looked for in what people wrote, not in RedditFilter's own labels.
+  [defaults setBool:YES forKey:kRedditFilterKeywordComments];
+  [defaults setBool:YES forKey:kRedditFilterKeywordCommentReplies];
+  [defaults setObject:@[ @"archive", @"moderators" ] forKey:kRedditFilterKeywords];
+  RFReloadPreferences();
+  expect(tap(), @"(gone)");
+  NSArray *shown = [comments[@"commentForest"][@"trees"] valueForKeyPath:@"node.content.markdown"];
+  Check([shown isEqual:(@[ @"*Removed by moderators \u00b7 Not in the archive*", @"*Removed by moderators*\n\nReal comment", @"Fine" ])],
+        [NSString stringWithFormat:@"Labels aren't matched: %@", shown]);
+  [defaults setObject:@[ @"real" ] forKey:kRedditFilterKeywords];
+  RFReloadPreferences();
+  load();
+  RunFor(0.3);
+  Check([comments[@"commentForest"][@"trees"] count] == 2, @"What came back is still matched");
+
+  // Without Only when asked, it's all done as pages load.
+  [page.view removeFromSuperview];
+  page = nil;
+  SetPrefs(@[], NO);
+  [defaults setBool:NO forKey:kRedditFilterKeywordComments];
+  [defaults setBool:NO forKey:kRedditFilterArchiveAsk];
+  RFReloadPreferences();
+  NSDictionary *details = LoadOperation(session, @"FeedPostDetailsByIds", @{}, 0, &timing);
+  Check([details[@"data"][@"postsInfoByIds"][0][@"title"] isEqual:@"Real title"], @"Without Only when asked, nothing waits for a tap");
+  [defaults setBool:NO forKey:kRedditFilterArchiveRestore];
+  RFReloadPreferences();
+}
+
+int main(int argc, char **argv) {
   @autoreleasepool {
     NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
     Check(session.delegateQueue.underlyingQueue != nil, @"The session's delegate queue has a dispatch queue");
     dispatch_queue_set_specific(session.delegateQueue.underlyingQueue, &kRFDelegateQueueKey, &kRFDelegateQueueKey, NULL);
+    // Run next to the rest by run-sim.sh, as a program of another name (so with settings of its own).
+    if (argc > 1 && !strcmp(argv[1], "show-removed")) {
+      TestShowRemoved(session);
+      NSLog(@"All Show removed tests passed.");
+      return 0;
+    }
     RFTiming timing;
     NSArray *full = @[ @"t3_a", @"t3_b" ]; // no next page, so no top-up
 
@@ -643,7 +887,8 @@ int main(void) {
     // again; with Profiles too off, the list just ends.
     __block NSUInteger redditAsked = 0;
     gRoute = ^NSArray *(NSString *operation, NSDictionary *body, NSURL *url) {
-      if (![url.scheme isEqual:@"data"]) redditAsked++; // the stub sees RedditFilter's own data: request too
+      // The stub sees the archive's requests and RedditFilter's own data: request too.
+      if (![url.scheme isEqual:@"data"] && ![url.host containsString:@"arctic-shift"]) redditAsked++;
       return @[ @200, @0.01, @{} ];
     };
     NSMutableURLRequest *recoverPage = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"https://%@/", gHost]]];
@@ -674,34 +919,6 @@ int main(void) {
     }
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveRestore];
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveProfiles];
-    RFReloadPreferences();
-
-    // Show removed, Only when asked: nothing goes to the archive until the post is asked about.
-    gRoute = ^NSArray *(NSString *operation, NSDictionary *body, NSURL *url) {
-      return @[ @200, @0.01, @{@"data" : @{}} ];
-    };
-    gArchiveMissing = @[ @"t1_gone" ];
-    [NSUserDefaults.standardUserDefaults setBool:YES forKey:kRedditFilterArchiveRestore];
-    for (NSNumber *askOn in @[ @YES, @NO ]) {
-      [NSUserDefaults.standardUserDefaults setBool:askOn.boolValue forKey:kRedditFilterArchiveAsk];
-      RFReloadPreferences();
-      for (NSNumber *allowed in @[ @NO, @YES ])
-        for (NSString *operation in @[ @"PostInfoByIdComments", @"PostInfoById", @"FeedPostDetailsByIds" ]) {
-          gArchiveAllowed = allowed.boolValue;
-          gArchiveAsked = gAskNoted = gAskFinished = 0;
-          LoadOperation(session, operation, @{@"id" : @"t3_ask"}, 0.2, &timing);
-          BOOL details = [operation isEqual:@"FeedPostDetailsByIds"], comments = [operation isEqual:@"PostInfoByIdComments"];
-          BOOL asks = !askOn.boolValue || (allowed.boolValue && !details);
-          NSString *what = [NSString stringWithFormat:@"%@, only when asked %@, allowed %@: asked %lu, noted %lu, finished %lu", operation, askOn, allowed,
-                                                      (unsigned long)gArchiveAsked, (unsigned long)gAskNoted, (unsigned long)gAskFinished];
-          Check(gArchiveAsked == (asks ? 1 : 0), what);
-          Check(gAskNoted == (askOn.boolValue && !allowed.boolValue && !details ? 1 : 0), what);
-          Check(gAskFinished == (askOn.boolValue && allowed.boolValue && comments ? 1 : 0), what);
-        }
-    }
-    gArchiveMissing = nil;
-    [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveRestore];
-    [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRedditFilterArchiveAsk];
     RFReloadPreferences();
 
     // The app's own password login, sideloaded.

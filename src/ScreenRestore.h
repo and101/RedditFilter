@@ -47,6 +47,8 @@ NSString *RFScreenRestoreProfileName(id profile);
 // The look of the floating button on a post page ("Back to where you were"), and whether that one's offered.
 UIButtonConfiguration *RFScreenRestoreButtonConfiguration(void);
 BOOL RFScreenRestoreOffersJump(void);
+// Posted on the main thread when that button comes or has gone.
+extern NSNotificationName const RFScreenRestoreJumpDidChangeNotification;
 #endif
 
 // How the app was last closed, for Diagnostics: "Closed by iOS", "Swiped away", ...
