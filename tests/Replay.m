@@ -143,7 +143,12 @@ static void Compare(id before, id after, NSString *path, NSString *key, NSString
       BOOL searchAds = [op hasPrefix:@"Search"] && ads && list.count == oldList.count - ads;
       // Dropped so the app loads Home in a way the filter can see (RFAdLeakExperiments).
       BOOL experiments = [key isEqualToString:@"experimentVariants"] && list.count < oldList.count;
-      if (!emptied && !searchAds && !experiments)
+      // Related posts and answers are taken off a post page with Recommended on.
+      NSUInteger related = 0;
+      for (id item in oldList)
+        if ([@[ @"RelatedPostsFeedUnit", @"RelatedAnswersFeedUnit" ] containsObject:Type(Dict(item)[@"node"])]) related++;
+      BOOL withoutRelated = [path hasSuffix:@"detailComponents.components.edges"] && related && list.count == oldList.count - related;
+      if (!emptied && !searchAds && !experiments && !withoutRelated)
         [problems addObject:[NSString stringWithFormat:@"%@: list length %lu -> %lu", path, (unsigned long)oldList.count, (unsigned long)list.count]];
       return;
     }
@@ -192,13 +197,15 @@ static void Compare(id before, id after, NSString *path, NSString *key, NSString
 
 #pragma mark - Posts
 
-// The posts (not ads) in a response's feed lists, and how many still show.
+// The posts (not ads) in a response's feed lists, and how many still show. Not a post page's related posts,
+// as Recommended is meant to hide them.
 static void CountPosts(id object, NSUInteger *shown) {
   if (List(object)) {
     for (id item in object) CountPosts(item, shown);
     return;
   }
   NSDictionary *dict = Dict(object);
+  if ([Type(dict) isEqualToString:@"RelatedPostsFeedUnit"]) return;
   for (id edge in List(dict[@"edges"])) {
     NSDictionary *node = Dict(Dict(edge)[@"node"]);
     if (AdMarker(node)) continue;

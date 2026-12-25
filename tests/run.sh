@@ -41,5 +41,5 @@ xcrun --sdk macosx clang -fobjc-arc -framework Foundation -Isrc \
 
 # Real responses, made small and anonymous. The number is how many ads they hold.
 replay_log="$test_dir/replay.log"
-tests/replay.sh tests/fixtures 9 >"$replay_log" || { cat "$replay_log"; exit 1; }
+tests/replay.sh tests/fixtures 10 >"$replay_log" || { cat "$replay_log"; exit 1; }
 tail -1 "$replay_log"

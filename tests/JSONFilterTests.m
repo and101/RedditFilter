@@ -320,6 +320,57 @@ int main(void) {
       Check(pageEdges.count == 1 && [pageEdges[0][@"node"][@"__typename"] isEqual:@"PostContent"], @"Remove conversation ads from a post page's parts");
     }
     Check([Filter(pageAds, @"PostInfoById", recommended) isEqual:pageAds], @"Leave conversation ads to the ads switch");
+    // Post cards in units with a feed of their own: related posts at the end of a post page, and Perspectives.
+    RFSetFilterKeywords(@[ @"hideme" ]);
+    NSArray *unitCards = @[
+      @{@"node": namedCard(@"t3_ad", title, @{@"__typename": @"AdPayload"})},
+      @{@"node": namedCard(@"t3_word", @{@"__typename": @"TitleCell", @"title": @"hideme now"}, NSNull.null)},
+      @{@"node": namedCard(@"t3_kept", title, NSNull.null)},
+    ];
+    NSDictionary *relatedUnit = @{@"node": @{@"__typename": @"RelatedPostsFeedUnit", @"title": @"Related posts",
+                                             @"components": @{@"edges": unitCards}}};
+    NSDictionary *relatedPage = Post(@{@"detailComponents": @{@"components": @{@"edges": @[
+      @{@"node": @{@"__typename": @"CommentForestPlaceholderFeedElement"}}, relatedUnit
+    ]}}});
+    NSDictionary *perspectives = Post(@{@"perspectives": @{@"feed": @{@"edges": @[
+      @{@"node": @{@"__typename": @"PostPerspectivesFeedUnit", @"components": @{@"edges": unitCards}}}
+    ]}}});
+    void (^checkUnit)(NSArray *, NSString *) = ^(NSArray *cards, NSString *where) {
+      Check(cards.count == 3, [@"Keep the places of cards hidden in " stringByAppendingString:where]);
+      for (NSUInteger i = 0; i < 2; i++)
+        Check([cards[i][@"node"][@"cells"] count] == 0 && [cards[i][@"node"][@"id"] hasPrefix:@"redditfilter-"],
+              [@"Hide ads and keyword posts in " stringByAppendingString:where]);
+      Check([cards[2] isEqual:unitCards[2]], [@"Leave other posts alone in " stringByAppendingString:where]);
+    };
+    for (NSString *op in @[@"PostDetailComponents", @"PostInfoById"]) {
+      NSArray *parts = Filter(relatedPage, op, hiding)[@"data"][@"postInfoById"][@"detailComponents"][@"components"][@"edges"];
+      Check(parts.count == 2, @"Keep the related posts themselves");
+      checkUnit(parts[1][@"node"][@"components"][@"edges"], @"related posts");
+      Check([Filter(relatedPage, op, off) isEqual:relatedPage], @"Leave ads in related posts with the switch off");
+    }
+    NSArray *perspectivesUnits = Filter(perspectives, @"PostPerspectivesFeed", hiding)[@"data"][@"postInfoById"][@"perspectives"][@"feed"][@"edges"];
+    checkUnit(perspectivesUnits[0][@"node"][@"components"][@"edges"], @"Perspectives");
+    RFSetFilterKeywords(@[]);
+
+    // A crosspost of an ad: the ad is the card inside.
+    NSDictionary *(^crosspost)(id) = ^(id payload) {
+      return Feed(@[namedCard(@"t3_cross", @{@"__typename": @"CrossPostCell", @"innerPost": namedCard(@"t3_inner", title, payload)}, NSNull.null)]);
+    };
+    NSDictionary *adCrosspost = crosspost(@{@"__typename": @"AdPayload"}), *plainCrosspost = crosspost(NSNull.null);
+    NSDictionary *hiddenCrosspost = [Filter(adCrosspost, @"HomeFeedSdui", promotedOnly) valueForKeyPath:@"data.homeV3.elements.edges"][0][@"node"];
+    Check([hiddenCrosspost[@"cells"] count] == 0 && [hiddenCrosspost[@"id"] hasPrefix:@"redditfilter-"], @"Hide a crosspost of an ad");
+    Check([Filter(plainCrosspost, @"HomeFeedSdui", promotedOnly) isEqual:plainCrosspost], @"Keep other crossposts");
+
+    // A search result shown as a feed card.
+    NSDictionary *(^searchCard)(id) = ^(id payload) {
+      return @{@"__typename": @"SearchPost", @"id": payload == NSNull.null ? @"plain" : @"ad",
+               @"presentation": @{@"__typename": @"SearchFeedPostPresentation", @"cellGroup": namedCard(@"t3_s", title, payload)}};
+    };
+    NSDictionary *cardResults = @{@"data": @{@"search": @{@"dynamic": @{@"components": @{@"main": @{@"edges": @[
+        @{@"node": @{@"__typename": @"SearchListComponent",
+                     @"children": @[searchCard(@{@"__typename": @"AdPayload"}), searchCard(NSNull.null)]}}]}}}}}};
+    NSArray *cardLists = Filter(cardResults, @"SearchDynamic", promotedOnly)[@"data"][@"search"][@"dynamic"][@"components"][@"main"][@"edges"];
+    Check([[cardLists[0][@"node"][@"children"] valueForKey:@"id"] isEqual:@[@"plain"]], @"Remove ads shown as feed cards in search");
     NSDictionary *highlights = @{@"data": @{@"subredditInfoByName": @{@"highlightedPosts": @[
       @{@"post": @{@"isNsfw": @YES}}, @{@"post": @{@"isNsfw": @NO}}, NSNull.null
     ]}}};

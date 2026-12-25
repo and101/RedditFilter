@@ -284,6 +284,14 @@ static void RFHideCard(NSMutableDictionary *card) {
   if (card[@"adPayload"]) card[@"adPayload"] = NSNull.null; // as on any other post's card
 }
 
+// Ads carry an adPayload. A crosspost shows another post's card inside its own, which has one too.
+static BOOL RFIsAdCard(NSDictionary *card) {
+  if (RFDict(card[@"adPayload"])) return YES;
+  for (id cell in RFArray(card[@"cells"]))
+    if (RFDict(RFDict(RFDict(cell)[@"innerPost"])[@"adPayload"])) return YES;
+  return NO;
+}
+
 static BOOL RFFilterNode(id object, const RFContext *ctx) {
   NSMutableDictionary *node = RFMutableDict(object);
   NSString *type = RFString(node[@"__typename"]);
@@ -328,8 +336,8 @@ static BOOL RFFilterNode(id object, const RFContext *ctx) {
 
   if (![type isEqualToString:@"CellGroup"]) return NO;
 
-  // Promoted: ads carry an adPayload. Emptying the cells hides the whole post.
-  if (p.promoted && RFDict(node[@"adPayload"])) {
+  // Promoted: emptying the cells hides the whole post.
+  if (p.promoted && RFIsAdCard(node)) {
     RFCount(RFStatFeedAds, node);
     RFHideCard(node);
     return YES;
@@ -485,6 +493,8 @@ static NSDictionary *RFEmptyCard(NSDictionary *element, NSArray<NSString *> *fie
   return card;
 }
 
+static BOOL RFFilterUnitPosts(id unit, const RFContext *ctx);
+
 // An array of { node: ... } wrappers: feed edges and comment trees.
 static BOOL RFFilterEdges(NSArray *edges, const RFContext *ctx) {
   BOOL changed = NO;
@@ -507,8 +517,14 @@ static BOOL RFFilterEdges(NSArray *edges, const RFContext *ctx) {
       continue;
     }
     changed |= RFFilterNode(RFDict(edge)[@"node"], ctx);
+    changed |= RFFilterUnitPosts(RFDict(edge)[@"node"], ctx);
   }
   return changed;
+}
+
+// Some units hold a feed of their own, e.g. the related posts at the end of a post page.
+static BOOL RFFilterUnitPosts(id unit, const RFContext *ctx) {
+  return RFFilterEdges(RFArray(RFDict(RFDict(unit)[@"components"])[@"edges"]), ctx);
 }
 
 static NSString *const kRFHiddenCommentText = @"Hidden by keyword filter";
@@ -659,6 +675,8 @@ static BOOL RFFilterPostExtras(NSMutableDictionary *root, const RFContext *ctx) 
       changed = YES;
     }
   }
+  // Related posts that are left are full post cards, which can be ads like any others.
+  for (id edge in RFArray(components[@"edges"])) changed |= RFFilterUnitPosts(RFDict(edge)[@"node"], ctx);
   NSArray *highlights = RFArray(root[@"highlightedPosts"]);
   if (ctx->prefs.nsfw && highlights) {
     NSArray *filtered = [highlights filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id item, NSDictionary *bindings) {
@@ -678,12 +696,14 @@ static BOOL RFFilterPostExtras(NSMutableDictionary *root, const RFContext *ctx) 
 
 // An ad among search results: a SearchAdPost card wrapping an AdPost. Results are edges at
 // search.dynamic.components.main.edges, and most are in a SearchListComponent there, as its children
-// (Reddit 2026.46). Matched by type rather than path, so it still works if the results move.
+// (Reddit 2026.46). Matched by type rather than path, so it still works if the results move. A result can
+// also be shown as a feed card, which has a feed ad's adPayload.
 static BOOL RFIsSearchAd(id item) {
   NSDictionary *card = RFDict(item);
   NSDictionary *node = RFDict(card[@"node"]) ?: card;
   return [RFString(node[@"__typename"]) isEqualToString:@"SearchAdPost"] ||
-         [RFString(RFDict(node[@"post"])[@"__typename"]) isEqualToString:@"AdPost"];
+         [RFString(RFDict(node[@"post"])[@"__typename"]) isEqualToString:@"AdPost"] ||
+         RFIsAdCard(RFDict(RFDict(node[@"presentation"])[@"cellGroup"]));
 }
 
 // Removes search ad cards from every list of results in a search response. Removed rather than emptied:
@@ -732,7 +752,11 @@ static BOOL RFFilterGeneric(NSDictionary *payload, const RFContext *ctx) {
 
     // Feeds: <root>.<any key>.edges. Every key is checked because dictionary
     // order is random and nearly every object also has a __typename key.
-    for (id child in dict.allValues) changed |= RFFilterEdges(RFArray(RFDict(child)[@"edges"]), ctx);
+    // A post's Perspectives are one level further in: <root>.<any key>.feed.edges.
+    for (id child in dict.allValues) {
+      changed |= RFFilterEdges(RFArray(RFDict(child)[@"edges"]), ctx);
+      changed |= RFFilterEdges(RFArray(RFDict(RFDict(child)[@"feed"])[@"edges"]), ctx);
+    }
 
     // Comments: <root>.commentForest.trees
     changed |= RFFilterEdges(RFArray(RFValueAtPath(dict, @"commentForest.trees")), ctx);

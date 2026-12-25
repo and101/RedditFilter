@@ -1,0 +1,427 @@
+{
+ "data": {
+  "postInfoById": {
+   "__typename": "SubredditPost",
+   "detailComponents": {
+    "__typename": "DetailComponents",
+    "components": {
+     "__typename": "FeedElementConnection",
+     "edges": [
+      {
+       "__typename": "FeedElementEdge",
+       "node": {
+        "__typename": "CommentForestPlaceholderFeedElement",
+        "id": "t3_1"
+       }
+      },
+      {
+       "__typename": "FeedElementEdge",
+       "node": {
+        "__typename": "RelatedAnswersFeedUnit",
+        "answersQueries": [
+         {
+          "__typename": "AnswersSuggestedQuery",
+          "preview": null,
+          "query": "text"
+         },
+         {
+          "__typename": "AnswersSuggestedQuery",
+          "preview": null,
+          "query": "text"
+         }
+        ],
+        "id": "t3_2",
+        "title": null
+       }
+      },
+      {
+       "__typename": "FeedElementEdge",
+       "node": {
+        "__typename": "RelatedPostsFeedUnit",
+        "components": {
+         "__typename": "FeedElementConnection",
+         "dist": null,
+         "edges": [
+          {
+           "__typename": "FeedElementEdge",
+           "node": {
+            "__typename": "CellGroup",
+            "adPayload": null,
+            "aiDisclosure": null,
+            "cells": [
+             {
+              "__typename": "MetadataCell",
+              "authorName": null,
+              "color": {
+               "__typename": "NativeCellColor",
+               "name": "text"
+              },
+              "createdAt": "text",
+              "detailsLink": "text",
+              "detailsString": "text",
+              "iconPath": "https://example.com/",
+              "iconShape": "text",
+              "id": "id3",
+              "isBrandAffiliate": false,
+              "isJoinButtonShown": true,
+              "isOverflowButtonHidden": false,
+              "isRecommended": false,
+              "joinSubredditId": "t5_4",
+              "mediaDomain": null,
+              "mediaPath": null,
+              "statusIndicators": []
+             },
+             {
+              "__typename": "TitleCell",
+              "id": "id5",
+              "isVisited": false,
+              "title": "text"
+             },
+             {
+              "__typename": "GalleryCell",
+              "height": 1,
+              "id": "id6",
+              "pages": [
+               {
+                "__typename": "GalleryCellPage",
+                "image": {
+                 "__typename": "CellMediaSource",
+                 "isObfuscated": false,
+                 "obfuscatedPath": null,
+                 "path": "https://example.com/",
+                 "size": {
+                  "__typename": "Dimensions",
+                  "height": 1,
+                  "width": 1
+                 }
+                }
+               },
+               {
+                "__typename": "GalleryCellPage",
+                "image": {
+                 "__typename": "CellMediaSource",
+                 "isObfuscated": false,
+                 "obfuscatedPath": null,
+                 "path": "https://example.com/",
+                 "size": {
+                  "__typename": "Dimensions",
+                  "height": 1,
+                  "width": 1
+                 }
+                }
+               }
+              ]
+             },
+             {
+              "__typename": "ActionCell",
+              "commentCount": 1,
+              "id": "id7",
+              "isInteractionDisabled": false,
+              "isModeratable": false,
+              "isScoreHidden": false,
+              "isTranslatable": false,
+              "isTranslated": false,
+              "score": 1,
+              "shareCount": null,
+              "shareImagePath": null,
+              "translatedLanguage": null,
+              "voteState": "text"
+             },
+             {
+              "__typename": "MarginCell",
+              "color": {
+               "__typename": "NativeCellColor",
+               "name": "text"
+              },
+              "height": 1,
+              "id": "id8"
+             }
+            ],
+            "groupId": "t3_9",
+            "id": "id10",
+            "recommendationContext": null
+           }
+          },
+          {
+           "__typename": "FeedElementEdge",
+           "node": {
+            "__typename": "CellGroup",
+            "adPayload": {
+             "__typename": "AdPayload",
+             "adEvents": [
+              {
+               "__typename": "AdEvent",
+               "encryptedTrackingId": null,
+               "type": "IMPRESSION",
+               "url": "https://example.com/"
+              },
+              {
+               "__typename": "AdEvent",
+               "encryptedTrackingId": null,
+               "type": "VIDEO_VIEWABLE_IMPRESSION",
+               "url": "https://example.com/"
+              }
+             ],
+             "adInstanceId": "text",
+             "adLinkUrl": "https://example.com/",
+             "adNetworkData": null,
+             "adTakeover": null,
+             "adUrl": {
+              "__typename": "AdURL",
+              "adBrowserDestination": "text",
+              "isMmpLink": false,
+              "isPrefetchEligible": false,
+              "url": "https://example.com/"
+             },
+             "adUserTargeting": {
+              "__typename": "AdUserTargeting",
+              "adTransparencyEncodedData": "text"
+             },
+             "additionalEventMetadata": [],
+             "adsCorrelationId": "text",
+             "appStoreData": null,
+             "callToAction": "text",
+             "campaign": {
+              "__typename": "AdCampaign",
+              "id": "id11"
+             },
+             "collectionsHeroCard": null,
+             "domain": "text",
+             "encryptedTrackingPayload": "text",
+             "excludedExperiments": null,
+             "gallery": null,
+             "galleryLayout": null,
+             "hasCsa": false,
+             "impressionId": "text",
+             "isBlankAd": false,
+             "isCaptionsForced": false,
+             "isCreatedFromAdsUi": true,
+             "isInAppBrowserOverride": false,
+             "isSurveyAd": false,
+             "isVideo": false,
+             "overlayData": null,
+             "promoLayout": null
+            },
+            "aiDisclosure": {
+             "__typename": "AIDisclosure",
+             "bottomSheetContent": null,
+             "uiTreatment": "text"
+            },
+            "cells": [
+             {
+              "__typename": "AdMetadataCell",
+              "authorName": "text",
+              "color": {
+               "__typename": "NativeCellColor",
+               "name": "text"
+              },
+              "createdAt": "text",
+              "iconPath": "https://example.com/",
+              "id": "id12",
+              "statusIndicators": [],
+              "subredditName": "text"
+             },
+             {
+              "__typename": "TitleCell",
+              "id": "id13",
+              "isVisited": false,
+              "title": "text"
+             },
+             {
+              "__typename": "ImageCell",
+              "id": "id14",
+              "media": {
+               "__typename": "CellMediaSource",
+               "isObfuscated": false,
+               "obfuscatedPath": null,
+               "path": "https://example.com/",
+               "size": {
+                "__typename": "Dimensions",
+                "height": 1,
+                "width": 1
+               }
+              }
+             },
+             {
+              "__typename": "CallToActionCell",
+              "callToAction": "text",
+              "caption": null,
+              "displayAddress": "text",
+              "id": "id15",
+              "outboundUrl": "https://example.com/",
+              "subcaption": "text",
+              "subcaptionStrikethrough": null
+             },
+             {
+              "__typename": "MarginCell",
+              "color": {
+               "__typename": "NativeCellColor",
+               "name": "text"
+              },
+              "height": 1,
+              "id": "id16"
+             },
+             {
+              "__typename": "ActionCell",
+              "commentCount": 1,
+              "id": "id17",
+              "isCrosspostable": false,
+              "isInteractionDisabled": false,
+              "isModeratable": false,
+              "isScoreHidden": true,
+              "isTranslatable": false,
+              "isTranslated": false,
+              "repostCount": null,
+              "score": 1,
+              "shareCount": null,
+              "shareImagePath": "https://example.com/",
+              "translatedLanguage": null,
+              "voteState": "text"
+             },
+             {
+              "__typename": "MarginCell",
+              "color": {
+               "__typename": "NativeCellColor",
+               "name": "text"
+              },
+              "height": 1,
+              "id": "id18"
+             }
+            ],
+            "groupId": "t3_19",
+            "id": "id20",
+            "recommendationContext": null
+           }
+          },
+          {
+           "__typename": "FeedElementEdge",
+           "node": {
+            "__typename": "CellGroup",
+            "adPayload": null,
+            "aiDisclosure": null,
+            "cells": [
+             {
+              "__typename": "MetadataCell",
+              "authorName": null,
+              "color": {
+               "__typename": "NativeCellColor",
+               "name": "text"
+              },
+              "createdAt": "text",
+              "detailsLink": "text",
+              "detailsString": "text",
+              "iconPath": "https://example.com/",
+              "iconShape": "text",
+              "id": "id21",
+              "isBrandAffiliate": false,
+              "isJoinButtonShown": true,
+              "isOverflowButtonHidden": false,
+              "isRecommended": false,
+              "joinSubredditId": "t5_4",
+              "mediaDomain": null,
+              "mediaPath": null,
+              "statusIndicators": []
+             },
+             {
+              "__typename": "TitleCell",
+              "id": "id22",
+              "isVisited": false,
+              "title": "text"
+             },
+             {
+              "__typename": "GalleryCell",
+              "height": 1,
+              "id": "id23",
+              "pages": [
+               {
+                "__typename": "GalleryCellPage",
+                "image": {
+                 "__typename": "CellMediaSource",
+                 "isObfuscated": false,
+                 "obfuscatedPath": null,
+                 "path": "https://example.com/",
+                 "size": {
+                  "__typename": "Dimensions",
+                  "height": 1,
+                  "width": 1
+                 }
+                }
+               },
+               {
+                "__typename": "GalleryCellPage",
+                "image": {
+                 "__typename": "CellMediaSource",
+                 "isObfuscated": false,
+                 "obfuscatedPath": null,
+                 "path": "https://example.com/",
+                 "size": {
+                  "__typename": "Dimensions",
+                  "height": 1,
+                  "width": 1
+                 }
+                }
+               }
+              ]
+             },
+             {
+              "__typename": "ActionCell",
+              "commentCount": 1,
+              "id": "id24",
+              "isInteractionDisabled": false,
+              "isModeratable": false,
+              "isScoreHidden": false,
+              "isTranslatable": false,
+              "isTranslated": false,
+              "score": 1,
+              "shareCount": null,
+              "shareImagePath": null,
+              "translatedLanguage": null,
+              "voteState": "text"
+             },
+             {
+              "__typename": "MarginCell",
+              "color": {
+               "__typename": "NativeCellColor",
+               "name": "text"
+              },
+              "height": 1,
+              "id": "id25"
+             }
+            ],
+            "groupId": "t3_26",
+            "id": "id27",
+            "recommendationContext": null
+           }
+          }
+         ],
+         "pageInfo": {
+          "__typename": "PageInfo",
+          "endCursor": "text",
+          "hasNextPage": false
+         },
+         "prefetchContext": null
+        },
+        "id": "t3_28",
+        "title": "text"
+       }
+      }
+     ],
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "endCursor": "",
+      "hasNextPage": false
+     }
+    },
+    "configuration": {
+     "__typename": "DetailComponentsConfig",
+     "isCommentsInfiniteScrollEnabled": true
+    }
+   },
+   "subreddit": {
+    "__typename": "Subreddit",
+    "id": "t5_4",
+    "name": "text"
+   }
+  }
+ }
+}
