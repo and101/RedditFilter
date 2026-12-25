@@ -1,125 +1,30 @@
-# RedditFilter
+<h1 align="center">RedditFilter</h1>
 
-Filters unwanted content from the Reddit app, and adds the comment, video and link options it's missing.
+<p align="center">
+  <b>The Reddit app for iPhone and iPad, without the ads.</b><br>
+  Filter your feeds, swipe to vote, and read long threads more easily.
+</p>
 
-To open RedditFilter, long press the sidebar button at the top left of Reddit, or go to Profile → Settings and tap the button at the top right.
+<p align="center">
+  <a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
+  <a href="../../releases/latest"><b>Latest release</b></a> &nbsp;·&nbsp;
+  <a href="#features"><b>Features</b></a> &nbsp;·&nbsp;
+  <a href="#logging-in"><b>Logging in</b></a>
+</p>
 
-To get it, see [Install](#install).
+<p align="center">
+  <img src="screenshots/swipe-post.png" width="32%" alt="A post in the Home feed swiped left, showing Upvote behind it">
+  <img src="screenshots/threads.png" width="32%" alt="A comment thread with a different coloured line for each level of replies">
+  <img src="screenshots/removed.png" width="32%" alt="A comment removed by moderators, shown again and marked Recovered">
+</p>
 
-<table>
-  <tr>
-    <th colspan="2">Coloured comment threads</th>
-    <th colspan="2">Swipe to collapse</th>
-  </tr>
-  <tr>
-    <td align="center" width="25%"><img src="screenshots/threads.png" width="200" alt="Coloured comment threads: each reply level has its own colour, with the lines of parent comments faded"></td>
-    <td align="center" width="25%"><img src="screenshots/apollo.png" width="200" alt="Apollo style: only each comment's own line is coloured"></td>
-    <td align="center" width="25%"><img src="screenshots/swipe.png" width="200" alt="A reply swiped left, showing Collapse behind it"></td>
-    <td align="center" width="25%"><img src="screenshots/swipe-thread.png" width="200" alt="A reply swiped further left, showing Collapse thread behind it"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Default</b><br><sub>Parent lines faded</sub></td>
-    <td align="center"><b>Apollo style</b><br><sub>Only each comment's own line</sub></td>
-    <td align="center"><b>Swipe left</b><br><sub>Collapses the comment and its replies</sub></td>
-    <td align="center"><b>Swipe further</b><br><sub>Collapses the whole thread</sub></td>
-  </tr>
-  <tr>
-    <th colspan="3">Settings</th>
-    <th>Safari</th>
-  </tr>
-  <tr>
-    <td align="center" width="25%"><img src="screenshots/settings.png" width="200" alt="RedditFilter settings: root page"></td>
-    <td align="center" width="25%"><img src="screenshots/settings2.png" width="200" alt="RedditFilter settings: Swipe gestures"></td>
-    <td align="center" width="25%"><img src="screenshots/settings3.png" width="200" alt="RedditFilter settings: Keywords"></td>
-    <td align="center" width="25%"><img src="screenshots/safari.png" width="200" alt="Steps to turn on the RedditFilter Safari extension"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Settings</b><br><sub>Filters, display and more</sub></td>
-    <td align="center"><b>Swipe gestures</b><br><sub>Collapse comments, vote and save</sub></td>
-    <td align="center"><b>Keywords</b><br><sub>Words to hide, and comment options</sub></td>
-    <td align="center"><b>Open Reddit links here</b><br><sub>Set up the Safari extension</sub></td>
-  </tr>
-</table>
+<p align="center"><sub>Swipe to vote, coloured threads and recovered comments. The posts and people in these screenshots are made up.</sub></p>
 
-<sub>Screenshots use a made-up community, post and users.</sub>
-
-## Features
-
-### Filters
-
-- **Posts and ads**: hide promoted posts, ads in search results and comment ads, recommendations (including the endless **From your feed** list below a post's comments, and the related posts at the end of them), NSFW posts, the **Videos for you** carousel and extra cards such as suggested communities, promos and surveys. These switches show that content when on, so turn one off to hide it. A For You page left short by hidden posts is topped up from the next page.
-- **Start on Following**: where Home has the For You and Following tabs, open Home on Following every time instead of the tab you last used. The switch is on the **Posts and ads** page, and only shows for accounts with those tabs.
-- **Sort Following**: adds a sort menu to the Following tab: Best, New, Hot, or Top and Controversial for the past hour, day, week, month, year or all time. Best and New are Reddit's own menu, which it only shows to some accounts; the others are added to it. Also on the **Posts and ads** page, for accounts with the Following tab. Reddit needs a restart after it's switched.
-- **Keywords**: hide posts that mention a word or phrase. Matching is whole-word and ignores capitals, and it checks a post's full text, not just the title and preview. With **Filter comments too**, comments that mention a keyword are hidden with their replies, or replaced by a placeholder if you want to keep the replies.
-- **Website and flair**: add `site:x.com` to the keywords to hide posts linking to that site, `flair:Meme` to hide a flair everywhere, or `r/gaming flair:Meme` to hide it in one community.
-
-### Privacy
-
-- **Clean share links**: Reddit's share links (`…/s/…`) are tied to your account, so Reddit can link everyone who opens one back to you. This shares the plain link instead, without tracking.
-- **Block trackers**: stops known analytics, crash report and ad trackers. Reddit's own usage data is still sent. Logging in and feeds aren't affected.
-
-### Display
-
-- **Appearance**: hide awards and scores on posts and comments, and give each reply level its own colour with **Coloured comment threads**. **Apollo style** colours only each comment's own line. You can also hide the floating new posts button on Home (**Refresh button**), the **Games tab** and **Communities tab** in the tab bar, Reddit's **Banana Counter** in the Dynamic Island, and Reddit's **Notifications prompt** (the pop-up asking you to turn on notifications), and turn off **Translations** to see posts and comments as they were written instead of machine-translated into your app language. The side menu's **Recently visited**, **Games on Reddit**, **Resources** and **Reddit Pro** sections can be hidden too (restart Reddit after changing them).
-- **Article links**: choose how links opened from a post show: **Reddit's viewer**, **Reddit's viewer, full page** (without the votes and comments panel), or **Safari**, an in-app Safari sheet that uses your Safari content blockers. See [Safari article links](#safari-article-links). The Safari option is by [dukevin](https://github.com/dukevin).
-- **Swipe to collapse**: swipe a comment to collapse it and its replies, or swipe further to collapse the whole thread. Choose left, right or both, with optional haptics. **Tap to collapse too** keeps tap and long press, and **AutoMod** always collapses AutoMod comments.
-- **Swipe posts**: in feeds, swipe a post left to upvote it, or further to downvote it, and swipe right to save it. Swiping again removes the vote or unsaves the post. Profiles keep Reddit's own swipes. It's on the **Swipe gestures** page.
-- **Keep classic comment viewer**: keeps the full-screen viewer for pictures and videos where swiping up opens the comments and swiping sideways shows the next post. Reddit is testing a vertical feed of posts instead, and this keeps the classic viewer if Reddit moves your account to it, so you'll only see a change then. It's on the **Swipe gestures** page and off by default. Close and reopen Reddit after changing it. By [Vinceundco](https://github.com/Vinceundco).
-- **Play RedGIFs directly**: Reddit's copies of RedGIFs videos have no sound, so this plays the originals from RedGIFs instead, in feeds, on the post page and in full screen. **Prefer SD** and **Prefer SD on mobile data** keep data use down. With **Count videos**, the RedGIFs page shows how many videos were swapped today, how many have no sound on RedGIFs, and how many RedGIFs didn't answer. Your device connects to RedGIFs directly, and Reddit's silent version plays if RedGIFs can't be reached.
-
-### Experimental features
-
-These are new, so they're off by default. They work in any app language. They're on two pages: **Feed position** and **Archive**.
-
-- **Keep feed position**: stay where you were in For You, and in Following and Popular while Reddit shows them as feed tabs, even after Reddit closes. Popular and Latest, which Reddit opens from the side menu, keep their place when **Reopen screens** reopens them. Reddit normally jumps back to the top after 10 minutes away. Pull down to refresh.
-- **Reopen screens**: brings back Popular and Latest from the side menu, the communities, custom feeds, profiles, searches and posts you had open, up to six screens deep, on Home or in the You or Inbox tab. Posts open at the top, with a **Back to where you were** button that scrolls to the comment you were reading, even in replies you had expanded or on a later page of comments. A post you opened at a comment, from the Inbox say, reopens at that comment. If a screen can't be reopened, the ones before it still come back. Communities use their default sort. If you open Reddit from a notification or a link, that screen is shown first, and going back to Home brings back where you were, unless you went further than that screen.
-- **Restore after swiping away** and **Restore for**: by default, your place only comes back if iOS closed Reddit, for 12 hours. You can also have it back after swiping Reddit away, and keep it for 24 hours or with no limit.
-- **Show removed**: shows the original text of removed and deleted comments, and the title and text of removed posts, when they can be found in [Arctic Shift](https://arctic-shift.photon-reddit.com), a public archive of Reddit. Recovered ones are marked. It only works for what the archive saved before it was removed, and it sends the archive the IDs of removed posts and comments as they load (and, for a post its author deleted, the name of its community, to show the post in full), so it's off by default. On the **Archive** page.
-  - **Profiles too**: people can hide their posts and comments from their profile. This shows what the archive saved of them on their profile's Posts and Comments tabs, newest first. On other profiles, posts and comments that were deleted or removed are put back where they were (when the tab is sorted by New). They're marked "Recovered". It sends the archive the usernames of the profiles you open, and the IDs of the posts their recovered comments are on (for the posts' titles).
-
-### More
-
-- **Favourite followed users**: Reddit's servers turn down the star next to a followed user in the side menu, so Reddit says "Sorry, can't reach Reddit". RedditFilter makes the change through Reddit's older favourites request instead. This is always on.
-- **Open Reddit links here**: a separate Safari extension opens incoming Reddit links from Safari in the app, asking first each time. It does not block ads or enable the article browser.
-- **Stats**: see how much has been hidden in total, today and by filter, and how many tracker requests were blocked. It stays on your device.
-- **Backup**: export your settings, keywords and stats to a file, and import them later. No account details are included.
-- **Diagnostics**: check whether RedditFilter still finds posts and ads in Reddit's responses, see how Reddit was last closed, check article links and settings scrolling, and share the results with a bug report. Nothing leaves your device unless you share it.
-- **Update check**: RedditFilter checks GitHub once a day for a new release. Turn it off under **About**.
-
-## Safari article links
-
-Choose **Appearance → Article links → Safari** to read articles in Apple's in-app Safari sheet; **Done** returns to Reddit. If Safari can't take a link, it opens in Reddit's viewer, full page. Login, videos and other links work as usual.
-
-For ad blocking, install an app with **native Safari content blockers** and turn them on in **Settings → Apps → Safari → Extensions**. RedditFilter supplies no blocking rules, and a Safari web extension or DNS blocker on its own may not work in the sheet.
-
-**Open Reddit links here** is separate: it sends Reddit pages from Safari to RedditFilter.
-
-If an article stays in Reddit's viewer, turn on **Diagnostics**, try the link again, and check **Article links** (no URLs are recorded). Device checks are listed in [the validation matrix](tests/ARTICLE_SAFARI_VALIDATION.md).
-
-## Logging in
-
-Log in as usual: **I already have an account** (or **Log in**) → **Use email or username**, then type your username and password. To add another account, open the account switcher → **Add account** → **Log in**.
-
-Reddit no longer accepts the app's own login when it's sideloaded. Earlier versions of RedditFilter got around Reddit's App Attest check, but that workaround stopped working with Reddit's changes in November 2026. So RedditFilter now logs in for you on reddit.com instead: after you tap **Log in**, a sheet shows **Logging in as u/yourname** and ticks off each step while it fills in your details on reddit.com, then hands you over to the app. It takes a few seconds.
-
-If reddit.com needs you, for a 2FA code or because the password was wrong, the sheet shows the page with a note saying why. Finish there and the app carries on logging in.
-
-Your password only goes to Reddit, the same as logging in on the website.
-
-**Continue with Google** works from the app's own login screen.
-
-### Other options
-
-For accounts without a Reddit password, such as ones made with Apple, or if the steps above stop working after a Reddit update, tap **Other options** at the top right of the login screen:
-
-- **Log in with browser**: log in on the reddit.com page that opens, including with **Continue with Apple** or **Continue with Google** and any 2FA code. The app finishes logging in by itself.
-- **Open login link**: first tap **Email me a login link instead**, then copy the link from Reddit's email and paste it here.
+Needs iOS or iPadOS 16 or later. RedditFilter is unofficial and has no connection to Reddit.
 
 ## Install
 
-### Add the source
-
-On your iPhone or iPad, tap the app you sideload with. New releases then appear there.
+On your iPhone or iPad, tap your sideloading app below to add the source, then install RedditFilter from it. New releases will show up there.
 
 <p>
   <a href="https://and101.github.io/RedditFilter/?app=altstore"><img src="docs/buttons/altstore.svg" height="48" alt="Add to AltStore"></a>
@@ -128,23 +33,137 @@ On your iPhone or iPad, tap the app you sideload with. New releases then appear 
   <a href="https://and101.github.io/RedditFilter/?app=signet"><img src="docs/buttons/signet.svg" height="48" alt="Add to Signet"></a>
 </p>
 
-The AltStore button is for AltStore Classic. For any other app that takes AltStore sources, or if a button doesn't work, add this URL in the app:
+The AltStore button is for AltStore Classic. If a button doesn't work, or you use another app that takes AltStore sources, add this address yourself:
 
 ```
 https://and101.github.io/RedditFilter/source.json
 ```
 
-If a release keeps the same Reddit version, your app may not show it as an update. Install it from the source again, or from [Releases](../../releases).
+You can also download the IPA from [Releases](../../releases), then sign and install it yourself.
 
-### Other ways
+Some updates keep the same Reddit version, and your app may not notice those. Install them again from the source or from Releases.
 
-Download the IPA from [Releases](../../releases), sign it with your usual signer and install it.
+**Jailbroken?** Keep the App Store version of Reddit and install the `.deb` from [Releases](../../releases). Pick `rootless` for jailbreaks such as Dopamine or palera1n, and `rootful` for the rest. You need ElleKit or Substrate.
 
-On a jailbroken device, install the .deb from the same release instead: `RedditFilter_<version>_rootless.deb` for rootless jailbreaks such as Dopamine or palera1n, or `RedditFilter_<version>_rootful.deb` for rootful ones. It needs a tweak injector (ElleKit or Substrate) and works with the Reddit app from the App Store. As that is Reddit's own app, its login should work as usual.
+### Open the settings
 
-## Build
+Press and hold the menu button at the top left of Home. You can also go to your profile, open **Settings** and tap **RedditFilter**. With VoiceOver, use the **Open RedditFilter** action on the menu button.
 
-On a Mac with Xcode and [Homebrew](https://brew.sh):
+Ads are hidden by default. Nearly everything else is off until you choose it.
+
+## Features
+
+### Filters
+
+<p align="center">
+  <img src="screenshots/settings.png" width="32%" alt="The main RedditFilter settings page">
+  <img src="screenshots/settings2.png" width="32%" alt="Posts and ads settings, with everything hidden except NSFW posts">
+  <img src="screenshots/settings3.png" width="32%" alt="Keywords settings, with words, a website and flairs to hide">
+</p>
+
+Under **Posts and ads**, turn off what you don't want to see:
+
+| Setting | What it covers |
+|---|---|
+| **Promoted** | Ads in feeds, search and comments |
+| **Recommended** | Suggested and related posts below a post's comments |
+| **NSFW** | NSFW posts |
+| **Videos for you** | The video carousel in your feed |
+| **Extra cards** | Suggested communities, promos and surveys |
+
+**Keywords** hides posts that mention a word or phrase, including in the full text of the post. Capitals don't matter, and only whole words match, so "cat" won't hide "category". **Filter comments too** hides matching comments as well. Turn off **Hide replies too** to keep the replies. These also work as keywords:
+
+- `site:x.com` hides links to a website
+- `flair:Meme` hides a flair everywhere
+- `r/gaming flair:Meme` hides a flair in one community
+
+If your Home has a Following tab, **Start on Following** always opens it first. **Sort Following** lets you sort it by Best, New, Hot, Top or Controversial, and needs a restart.
+
+### Comments
+
+<p align="center">
+  <img src="screenshots/swipe.png" width="32%" alt="A comment swiped further left, showing Collapse thread behind it">
+  <img src="screenshots/show-removed.png" width="32%" alt="A post with two removed comments and a Show removed button">
+</p>
+
+- **Swipe to collapse** closes a comment and its replies. Swipe further to close the whole thread.
+- **Coloured comment threads** gives each level of replies its own colour. **Apollo style** only colours the line next to each comment.
+- **AutoMod** and **Pinned comments** keep those comments collapsed until you tap them.
+- **Show removed** brings back removed comments and posts. It's one of the [experimental features](#experimental-features).
+
+### Feeds and media
+
+- **Swipe posts**: swipe left to upvote, further left to downvote, or right to save. Swipe again to undo. Profiles keep Reddit's own swipes.
+- **Play RedGIFs directly**: plays RedGIFs videos with sound, which Reddit's copies don't have. Your device contacts RedGIFs for each video as it loads, including ones you scroll past. **Prefer SD** uses less data.
+- **Keep classic comment viewer**: in full screen, swipe up for comments and sideways for the next post. You'll only notice it if Reddit has moved your account to its new vertical viewer. Needs a restart.
+
+### Appearance
+
+Hide any of these:
+
+- awards and scores
+- the **Refresh button** on Home
+- the **Games** and **Communities** tabs
+- the **Banana Counter** in the Dynamic Island
+- Reddit's pop-up asking you to turn on notifications
+- iOS's **Liquid Glass** design, for the look Reddit has on iOS 18
+- sections of the side menu, such as **Recently visited**
+
+You can also turn off **Translations** to read posts as they were written. The tabs, side menu and **Liquid Glass** need a restart to change.
+
+### Privacy
+
+- **Clean share links** shares the plain link. Reddit's own share links are tied to your account, so Reddit can connect you to the people who open them.
+- **Block trackers** stops known analytics, crash report and ad trackers. Reddit still gets its own usage data.
+
+### Safari
+
+**Read articles in Safari.** Set **Appearance → Article links** to **Safari**, and links in posts open in a Safari sheet inside the app. Safari content blockers work there if you've turned them on in iOS Settings, but DNS blockers and Safari web extensions may not. Anything Safari can't open goes to Reddit's viewer. You can also keep Reddit's viewer but make it full page.
+
+**Open Reddit links in the app.** The sideloaded app includes a Safari extension that offers to open Reddit links in the app, asking each time. Tap **Open Reddit links here** in RedditFilter's settings to set it up.
+
+### Experimental features
+
+These are off by default, and a Reddit update could break them.
+
+**Keep feed position** stops Home jumping back to the top after 10 minutes away. Add **Reopen screens** to bring back the communities and posts you had open too, with a **Back to where you were** button on posts. Your place is kept for 12 hours if iOS closes Reddit. You can keep it for longer, or after swiping the app away. Nothing is kept from incognito.
+
+**Show removed** finds the original text of removed and deleted posts and comments in [Arctic Shift](https://arctic-shift.photon-reddit.com), a public archive of Reddit. It can only show what was saved before it was removed. Anything recovered is marked, and comments the archive doesn't have say "Not in the archive".
+
+To do this, it sends Arctic Shift the IDs of removed posts and comments as you browse, and sometimes the community a deleted post was in. Two more settings affect what it sends:
+
+- **Only when asked** adds a **Show removed** button and sends nothing about a post's page until you tap it. It only counts while that post is open. The button isn't in the full-screen viewer's comments, so open the post itself.
+- **Profiles too** shows archived posts and comments on profiles that hide them, and puts deleted ones back on other profiles when sorted by New. It sends the usernames of profiles you open and the IDs of related posts, even with **Only when asked** on.
+
+### Everything else
+
+- **Stats** counts what's been hidden. It stays on your device.
+- **Backup** exports your settings, keywords and stats to a file you can import later. Your account isn't included.
+- **Check for updates** asks GitHub once a day for a new release. You can turn it off under **About**.
+- Adding followed users to your favourites works again, without Reddit's "Sorry, can't reach Reddit" message.
+
+## Logging in
+
+Tap **I already have an account** or **Log in**, choose **Use email or username**, and enter your details as usual. **Continue with Google** works too. To add another account, open the account switcher and tap **Add account**, then **Log in**.
+
+Reddit usually turns down the login check in sideloaded apps. RedditFilter then opens a sheet and logs you in through reddit.com instead. If Reddit asks for a 2FA code, enter it there. Your password only goes to Reddit.
+
+If that doesn't work, or you use Sign in with Apple, tap **Other options** at the top right of the login form:
+
+- **Log in with browser** uses Reddit's website, including its Apple and Google buttons.
+- **Open login link** is for the link Reddit can email you. Tap **Email me a login link instead** first, then copy the link from the email and paste it.
+
+On a jailbroken device, Reddit's own login should work as normal.
+
+## Something not working?
+
+**Ads or hidden posts are back.** Turn on **Diagnostics**, use Reddit for a minute, then tap **Share report** and attach it to a [new issue](../../issues/new/choose). Nothing leaves your device unless you share it.
+
+**An article won't open in Safari.** Turn on **Diagnostics**, open the link again, then look under **Article links**. Web addresses aren't recorded. The [test notes](tests/ARTICLE_SAFARI_VALIDATION.md) list what has been checked.
+
+## Build it yourself
+
+You need a Mac with Xcode and [Homebrew](https://brew.sh), and a decrypted Reddit IPA.
 
 ```sh
 git clone https://github.com/and101/RedditFilter.git
@@ -152,16 +171,15 @@ cd RedditFilter
 ./build-ipa.sh /path/to/decrypted-Reddit.ipa
 ```
 
-The IPA is saved in `packages/`, unsigned. The script installs anything missing (Theos, theos-jailed, insert_dylib and a few Homebrew packages) at the versions used for the released IPAs, so builds match. The Reddit IPA must be decrypted.
+The script installs the other tools it needs and puts an unsigned IPA in `packages/`.
 
-For jailbroken devices, `make package` builds a deb (add `THEOS_PACKAGE_SCHEME=rootless` for rootless).
+For a jailbreak package, run `make package`, or `make package THEOS_PACKAGE_SCHEME=rootless` for rootless.
 
 ## Credits
 
-Based on original work by [level3tjg](https://github.com/level3tjg/RedditFilter) and [NicholasBly](https://github.com/NicholasBly/RedditFilter).
+RedditFilter is based on the original by [level3tjg](https://github.com/level3tjg/RedditFilter) and [NicholasBly's version](https://github.com/NicholasBly/RedditFilter).
 
-In-app Safari for article links by [dukevin](https://github.com/dukevin) ([#1](https://github.com/and101/RedditFilter/pull/1)).
+- [dukevin](https://github.com/dukevin) added Safari for article links ([#1](https://github.com/and101/RedditFilter/pull/1)).
+- [Vinceundco](https://github.com/Vinceundco) added the classic comment viewer, Translations and side menu settings, hid related posts and fixed RedGIFs bugs ([#2](https://github.com/and101/RedditFilter/pull/2), [#5](https://github.com/and101/RedditFilter/pull/5), [#6](https://github.com/and101/RedditFilter/pull/6), [#7](https://github.com/and101/RedditFilter/pull/7), [#8](https://github.com/and101/RedditFilter/pull/8)).
 
-"Keep classic comment viewer", "Translations", the side menu switches, hiding related posts and RedGIFs fixes by [Vinceundco](https://github.com/Vinceundco) ([#2](https://github.com/and101/RedditFilter/pull/2), [#5](https://github.com/and101/RedditFilter/pull/5), [#6](https://github.com/and101/RedditFilter/pull/6), [#7](https://github.com/and101/RedditFilter/pull/7), [#8](https://github.com/and101/RedditFilter/pull/8)).
-
-The sideloaded IPA includes [RedditSideloadFix](https://github.com/level3tjg/RedditSideloadFix) by level3tjg (MIT), with fixes, and [fishhook](https://github.com/facebook/fishhook) (BSD).
+The sideloaded app also includes a modified [RedditSideloadFix](https://github.com/level3tjg/RedditSideloadFix) by level3tjg (MIT) and [fishhook](https://github.com/facebook/fishhook) (BSD).
