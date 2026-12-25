@@ -136,11 +136,11 @@ static void Compare(id before, id after, NSString *path, NSString *key, NSString
     }
     if (list.count != oldList.count) {
       BOOL emptied = !list.count && [EmptiedLists() containsObject:key ?: @""];
-      // Search ads are taken out of their list; nothing else may be.
+      // Ads in search results and the media viewer's next posts are taken out of their list; nothing else may be.
       NSUInteger ads = 0;
       for (id item in oldList)
         if (AdMarker(Dict(item)) || AdMarker(Dict(Dict(item)[@"node"]))) ads++;
-      BOOL searchAds = [op hasPrefix:@"Search"] && ads && list.count == oldList.count - ads;
+      BOOL listAds = ([op hasPrefix:@"Search"] || [op hasSuffix:@"RecommendedMedia"]) && ads && list.count == oldList.count - ads;
       // Dropped so the app loads Home in a way the filter can see (RFAdLeakExperiments).
       BOOL experiments = [key isEqualToString:@"experimentVariants"] && list.count < oldList.count;
       // Related posts and answers are taken off a post page with Recommended on.
@@ -148,7 +148,7 @@ static void Compare(id before, id after, NSString *path, NSString *key, NSString
       for (id item in oldList)
         if ([@[ @"RelatedPostsFeedUnit", @"RelatedAnswersFeedUnit" ] containsObject:Type(Dict(item)[@"node"])]) related++;
       BOOL withoutRelated = [path hasSuffix:@"detailComponents.components.edges"] && related && list.count == oldList.count - related;
-      if (!emptied && !searchAds && !experiments && !withoutRelated)
+      if (!emptied && !listAds && !experiments && !withoutRelated)
         [problems addObject:[NSString stringWithFormat:@"%@: list length %lu -> %lu", path, (unsigned long)oldList.count, (unsigned long)list.count]];
       return;
     }

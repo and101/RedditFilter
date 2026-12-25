@@ -66,16 +66,17 @@ int main(void) {
     Check([lists[0][@"node"][@"presentation"] isEqual:@{@"isDefaultPresentation": @NO}], @"Keep the search list itself");
     Check([lists[1] isEqual:searchList[@"data"][@"search"][@"dynamic"][@"components"][@"main"][@"edges"][1]], @"Keep other search lists");
     Check([Filter(searchList, @"SearchDynamic", off) isEqual:searchList], @"Promoted off leaves ads in a search list");
-    // The full-screen media viewer's next posts, from either of its requests. It skips an ad marked hidden.
+    // The full-screen media viewer's next posts, from either of its requests. Any other only has its ads marked hidden.
     NSDictionary *mediaAd = @{@"node": @{@"__typename": @"AdPost", @"id": @"t3_ad", @"isHidden": @NO}};
     NSDictionary *mediaPost = @{@"node": @{@"__typename": @"SubredditPost", @"id": @"t3_p", @"isHidden": @NO}};
     NSDictionary *media = @{@"data": @{@"recommendedMediaFeed": @{@"elements": @{@"edges": @[mediaAd, mediaPost]}}}};
     for (NSString *operation in @[@"RecommendedMedia", @"OptimizedRecommendedMedia"]) {
       NSArray *mediaEdges = Filter(media, operation, ads)[@"data"][@"recommendedMediaFeed"][@"elements"][@"edges"];
-      Check(mediaEdges.count == 2 && [mediaEdges[0][@"node"][@"isHidden"] isEqual:@YES], @"Hide ads in the media viewer's next posts");
-      Check([mediaEdges[1] isEqual:mediaPost], @"Keep the posts there");
+      Check([mediaEdges isEqual:@[mediaPost]], @"Take ads out of the media viewer's next posts, and keep the posts");
       Check([Filter(media, operation, off) isEqual:media], @"Promoted off leaves the ads there");
     }
+    NSArray *otherEdges = Filter(media, @"RenamedRecommendedMedia", ads)[@"data"][@"recommendedMediaFeed"][@"elements"][@"edges"];
+    Check(otherEdges.count == 2 && [otherEdges[0][@"node"][@"isHidden"] isEqual:@YES], @"Hide the ads if Reddit renames the request");
 
     // Block trackers.
     NSURL *(^U)(NSString *) = ^(NSString *s) { return [NSURL URLWithString:s]; };

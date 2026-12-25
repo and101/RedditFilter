@@ -752,6 +752,28 @@ static BOOL RFDropSearchAds(id object) {
   return changed;
 }
 
+#pragma mark - Media viewer
+
+// The full-screen viewer's next posts, at <feed>.elements.edges. It skips the ads RFFilterGeneric marks
+// hidden; they're taken out of the list as well, in case it stops doing that.
+static BOOL RFDropHiddenMediaAds(NSDictionary *payload) {
+  BOOL changed = NO;
+  for (id feed in payload.allValues) {
+    NSMutableDictionary *elements = RFMutableDict(RFDict(feed)[@"elements"]);
+    NSArray *edges = RFArray(elements[@"edges"]);
+    if (!edges) continue;
+    NSMutableArray *kept = [NSMutableArray arrayWithCapacity:edges.count];
+    for (id edge in edges) {
+      NSDictionary *node = RFDict(RFDict(edge)[@"node"]);
+      if (![RFString(node[@"__typename"]) isEqualToString:@"AdPost"] || !RFTrue(node[@"isHidden"])) [kept addObject:edge];
+    }
+    if (kept.count == edges.count) continue;
+    elements[@"edges"] = kept;
+    changed = YES;
+  }
+  return changed;
+}
+
 #pragma mark - Filtering whole responses
 
 // Schema-agnostic fallback for operations without a fast path, or when a fast
@@ -1016,6 +1038,10 @@ static BOOL RFFilterResponse(NSMutableDictionary *json, NSDictionary *payload, N
   if ([op isEqualToString:@"PostInfoById"] || [op isEqualToString:@"PostInfoByIdComments"])
     return RFFilterPostInfo(json, payload, ctx);
   if ([op isEqualToString:@"PdpCommentsAds"]) return RFFilterCommentAds(json, payload, ctx);
+  if ([op isEqualToString:@"RecommendedMedia"] || [op isEqualToString:@"OptimizedRecommendedMedia"]) {
+    BOOL changed = RFFilterGeneric(payload, ctx);
+    return (ctx->prefs.promoted && RFDropHiddenMediaAds(payload)) || changed;
+  }
   // Search results (SearchDynamic, and any other search operation).
   if ([op hasPrefix:@"Search"]) {
     BOOL changed = ctx->prefs.promoted && RFDropSearchAds(payload);
