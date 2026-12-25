@@ -4,7 +4,7 @@
 # Xcode, Theos (for its Logos preprocessor) and a booted simulator, or pass a simulator's ID. Built with DEBUG_MENU's flag for the login notes (the tests turn Diagnostics on), and as a
 # sideloaded build, so the app's own password login is tested with a stand-in for the browser sheet.
 # Also runs tests/ColoredCommentsTests.mm on the color rules in src/ColoredComments.x, and tests of the hooks
-# in src/ArticleSafari.x, src/NotificationsPrompt.x, src/ProfileCommentsRefresh.x and src/LiquidGlass.m.
+# in src/ArticleSafari.x, src/NotificationsPrompt.x, src/ProfileCommentsRefresh.x, src/FeedSwipe.x and src/LiquidGlass.m.
 set -eu
 cd "$(dirname "$0")/.."
 : "${THEOS:=$HOME/theos}"
@@ -51,6 +51,25 @@ xcrun simctl spawn "$device" "$test_dir/prompt/NotificationsPromptHookTests"
 xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework QuartzCore -DPROFILE_COMMENTS_SOURCE="\"$test_dir/ProfileCommentsRefresh.m\"" \
   tests/ProfileCommentsRefreshTests.m -o "$test_dir/ProfileCommentsRefreshTests"
 xcrun simctl spawn "$device" "$test_dir/ProfileCommentsRefreshTests"
+
+# In a folder of its own: the test puts Reddit's words next to itself, where the app has them.
+mkdir "$test_dir/prompt"
+"$THEOS/bin/logos.pl" -c generator=internal src/NotificationsPrompt.x >"$test_dir/NotificationsPrompt.m"
+xcrun --sdk iphonesimulator clang $flags -framework UIKit -DNOTIFICATIONS_PROMPT_SOURCE="\"$test_dir/NotificationsPrompt.m\"" \
+  src/NotificationsPrompt.m tests/NotificationsPromptHookTests.m -o "$test_dir/prompt/NotificationsPromptHookTests"
+xcrun simctl spawn "$device" "$test_dir/prompt/NotificationsPromptHookTests"
+
+"$THEOS/bin/logos.pl" -c generator=internal src/ProfileCommentsRefresh.x >"$test_dir/ProfileCommentsRefresh.m"
+xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework QuartzCore -DPROFILE_COMMENTS_SOURCE="\"$test_dir/ProfileCommentsRefresh.m\"" \
+  tests/ProfileCommentsRefreshTests.m -o "$test_dir/ProfileCommentsRefreshTests"
+xcrun simctl spawn "$device" "$test_dir/ProfileCommentsRefreshTests"
+
+# In a folder of its own: the test puts its icons next to itself.
+mkdir "$test_dir/swipe"
+"$THEOS/bin/logos.pl" -c generator=internal src/FeedSwipe.x >"$test_dir/FeedSwipe.m"
+xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework QuartzCore -framework CoreGraphics -DFEED_SWIPE_SOURCE="\"$test_dir/FeedSwipe.m\"" \
+  src/SwipeCollapseGeometry.m src/SavedPosts.m src/FeedCache.m tests/FeedSwipeTests.m -o "$test_dir/swipe/FeedSwipeTests"
+xcrun simctl spawn "$device" "$test_dir/swipe/FeedSwipeTests"
 
 # iOS picks the design once per process, so each case is a run of its own.
 xcrun --sdk iphonesimulator clang $flags -dynamiclib -install_name @rpath/LiquidGlassStandIn.dylib \

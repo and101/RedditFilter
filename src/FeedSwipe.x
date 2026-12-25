@@ -81,12 +81,18 @@ static BOOL RFVoteButtonIsOn(UIControl *button) {
   return button.selected;
 }
 
+// Whether an image view shows Reddit's icon of this name. iOS only gives the view its image's name while
+// accessibility is on (VoiceOver, or an app driving this one); the image's own description always has it.
+static BOOL RFShowsIcon(UIImageView *view, NSString *name) {
+  return [view.accessibilityIdentifier containsString:name] || [view.image.description containsString:name];
+}
+
 // A button showing Reddit's ⋯ icon (rpl3/overflowHorizontal, or rpl3/png/overflowHorizontal-16).
 static UIControl *RFControlWithOverflowIcon(UIView *root) {
   if (root.hidden) return nil;
   if ([root isKindOfClass:UIControl.class] && CGRectGetWidth(root.bounds) > 0)
     for (UIView *child in root.subviews)
-      if ([child isKindOfClass:UIImageView.class] && [child.accessibilityIdentifier containsString:@"overflowHorizontal"])
+      if ([child isKindOfClass:UIImageView.class] && RFShowsIcon((UIImageView *)child, @"overflowHorizontal"))
         return (UIControl *)root;
   for (UIView *child in root.subviews) {
     UIControl *found = RFControlWithOverflowIcon(child);
@@ -106,7 +112,7 @@ static UIControl *RFHiddenControlWithIdentifier(UIView *root, NSString *identifi
   return nil;
 }
 
-// The post's ⋯ button: identified on Home, unnamed (just its icon) in community feeds. Some compact cards
+// The post's ⋯ button: identified in Reddit's older layouts, unnamed (just its icon) since. Some compact cards
 // don't show one (Home with tabs; holding the post opens the menu): the button is there with no size, and
 // pressing it opens the same menu.
 static UIControl *RFOverflowButton(UIView *card) {
