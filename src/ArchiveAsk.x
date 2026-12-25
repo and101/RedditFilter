@@ -7,6 +7,7 @@
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import "RedditTheme.h"
 #import "ArchiveAsk.h"
 #import "ScreenRestore.h"
 
@@ -241,6 +242,7 @@ static void RFAskUpdate(void) {
   button = RFAskMakeButton();
   gAskButton = button;
   RFAskSetLook(button, RFAskOffered, @"Show removed");
+  RFFollowRedditTheme(button);
   [container addSubview:button];
   NSLayoutConstraint *bottom = [button.bottomAnchor constraintEqualToAnchor:container.safeAreaLayoutGuide.bottomAnchor
                                                                    constant:RFAskBottom()];

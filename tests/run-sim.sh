@@ -4,7 +4,8 @@
 # Xcode, Theos (for its Logos preprocessor) and a booted simulator, or pass a simulator's ID. Built with DEBUG_MENU's flag for the login notes (the tests turn Diagnostics on), and as a
 # sideloaded build, so the app's own password login is tested with a stand-in for the browser sheet.
 # Also runs tests/ColoredCommentsTests.mm on the color rules in src/ColoredComments.x, and tests of the hooks
-# in src/ArticleSafari.x, src/NotificationsPrompt.x, src/ProfileCommentsRefresh.x, src/FeedSwipe.x and src/LiquidGlass.m.
+# in src/ArticleSafari.x, src/NotificationsPrompt.x, src/ProfileCommentsRefresh.x, src/FeedSwipe.x, src/Settings.x
+# and src/LiquidGlass.m, and of src/RedditTheme.m.
 set -eu
 cd "$(dirname "$0")/.."
 : "${THEOS:=$HOME/theos}"
@@ -20,7 +21,7 @@ xcrun --sdk iphonesimulator clang++ $flags -Wno-module-import-in-extern-c -c "$t
 "$THEOS/bin/logos.pl" -c generator=internal src/TrackerBlock.x >"$test_dir/TrackerBlock.m"
 "$THEOS/bin/logos.pl" -c generator=internal src/ArchiveAsk.x >"$test_dir/ArchiveAsk.m"
 xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework CoreGraphics -framework Network -lc++ \
-  -DRF_VERSION='"1.3.4"' src/ArchiveRestore.m src/FeedCache.m src/SavedPosts.m src/ProfileFavourites.m src/JSONFilter.m src/RFStats.m src/Redgifs.m src/UpdateChecker.m src/RFVersion.m src/LiquidGlass.m RedditSideloadFix/fishhook/fishhook.c tests/NetworkTests.m \
+  -DRF_VERSION='"1.3.4"' src/ArchiveRestore.m src/FeedCache.m src/SavedPosts.m src/ProfileFavourites.m src/JSONFilter.m src/RFStats.m src/Redgifs.m src/UpdateChecker.m src/RFVersion.m src/LiquidGlass.m src/RedditTheme.m RedditSideloadFix/fishhook/fishhook.c tests/NetworkTests.m \
   "$test_dir/TrackerBlock.m" "$test_dir/ArchiveAsk.m" -x objective-c src/DebugMenu.x -x none "$test_dir/Tweak.o" \
   -o "$test_dir/NetworkTests"
 cp "$test_dir/NetworkTests" "$test_dir/ShowRemovedTests"
@@ -52,24 +53,20 @@ xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework QuartzCore 
   tests/ProfileCommentsRefreshTests.m -o "$test_dir/ProfileCommentsRefreshTests"
 xcrun simctl spawn "$device" "$test_dir/ProfileCommentsRefreshTests"
 
-# In a folder of its own: the test puts Reddit's words next to itself, where the app has them.
-mkdir "$test_dir/prompt"
-"$THEOS/bin/logos.pl" -c generator=internal src/NotificationsPrompt.x >"$test_dir/NotificationsPrompt.m"
-xcrun --sdk iphonesimulator clang $flags -framework UIKit -DNOTIFICATIONS_PROMPT_SOURCE="\"$test_dir/NotificationsPrompt.m\"" \
-  src/NotificationsPrompt.m tests/NotificationsPromptHookTests.m -o "$test_dir/prompt/NotificationsPromptHookTests"
-xcrun simctl spawn "$device" "$test_dir/prompt/NotificationsPromptHookTests"
-
-"$THEOS/bin/logos.pl" -c generator=internal src/ProfileCommentsRefresh.x >"$test_dir/ProfileCommentsRefresh.m"
-xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework QuartzCore -DPROFILE_COMMENTS_SOURCE="\"$test_dir/ProfileCommentsRefresh.m\"" \
-  tests/ProfileCommentsRefreshTests.m -o "$test_dir/ProfileCommentsRefreshTests"
-xcrun simctl spawn "$device" "$test_dir/ProfileCommentsRefreshTests"
-
 # In a folder of its own: the test puts its icons next to itself.
 mkdir "$test_dir/swipe"
 "$THEOS/bin/logos.pl" -c generator=internal src/FeedSwipe.x >"$test_dir/FeedSwipe.m"
 xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework QuartzCore -framework CoreGraphics -DFEED_SWIPE_SOURCE="\"$test_dir/FeedSwipe.m\"" \
   src/SwipeCollapseGeometry.m src/SavedPosts.m src/FeedCache.m tests/FeedSwipeTests.m -o "$test_dir/swipe/FeedSwipeTests"
 xcrun simctl spawn "$device" "$test_dir/swipe/FeedSwipeTests"
+
+"$THEOS/bin/logos.pl" -c generator=internal src/Settings.x >"$test_dir/Settings.m"
+xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework CoreGraphics -DSETTINGS_SOURCE="\"$test_dir/Settings.m\"" \
+  src/RedditTheme.m tests/SidebarButtonTests.m -o "$test_dir/SidebarButtonTests"
+xcrun simctl spawn "$device" "$test_dir/SidebarButtonTests"
+
+xcrun --sdk iphonesimulator clang $flags -framework UIKit -framework CoreGraphics src/RedditTheme.m tests/RedditThemeTests.m -o "$test_dir/RedditThemeTests"
+xcrun simctl spawn "$device" "$test_dir/RedditThemeTests"
 
 # iOS picks the design once per process, so each case is a run of its own.
 xcrun --sdk iphonesimulator clang $flags -dynamiclib -install_name @rpath/LiquidGlassStandIn.dylib \

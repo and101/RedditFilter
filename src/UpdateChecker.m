@@ -4,6 +4,7 @@
 // "Check for updates" in RedditFilter settings; tapping that row checks straight away. Pre-releases
 // and drafts are never offered.
 #import <UIKit/UIKit.h>
+#import "RedditTheme.h"
 #import "Preferences.h"
 #import "RFVersion.h"
 #import "UpdateChecker.h"
@@ -101,6 +102,7 @@ static void RFShowUpdateAlert(NSString *tag, NSInteger attemptsLeft) {
                                                                              options:@{}
                                                                    completionHandler:nil];
                                           }]];
+  alert.overrideUserInterfaceStyle = RFRedditStyle(top.view);
   [top presentViewController:alert
                     animated:YES
                   completion:^{
@@ -206,6 +208,7 @@ void RFCheckForUpdateNow(UIViewController *presenter, void (^finished)(void)) {
     UIViewController *target = weakPresenter.view.window ? weakPresenter : RFTopViewController();
     while (target.presentedViewController && !target.presentedViewController.isBeingDismissed)
       target = target.presentedViewController;
+    alert.overrideUserInterfaceStyle = RFRedditStyle(target.view);
     [target presentViewController:alert
                          animated:YES
                        completion:^{

@@ -1,6 +1,8 @@
 #import <objc/runtime.h>
 #import <string.h>
 #import "FeedFilterSettingsViewController.h"
+#import "LiquidGlass.h"
+#import "RedditTheme.h"
 
 // Reddit's own name for the button that opens the sidebar. Its label changes with the language.
 static NSString *const kRFSidebarButtonID = @"reddit_community__community_drawer__bar_button";
@@ -42,12 +44,7 @@ static NSString *const kRFSidebarButtonID = @"reddit_community__community_drawer
 
 @end
 
-%group RFTopBarHooks
-%hook RFTopAppBarButton
-
-- (void)didMoveToWindow {
-  %orig;
-  UIView *button = (UIView *)self;
+static void RFPrepareSidebarButton(UIView *button) {
   if (!button.window) return;
   RFSidebarLongPress *handler = RFSidebarLongPress.shared;
   for (UIGestureRecognizer *recognizer in button.gestureRecognizers)
@@ -76,8 +73,44 @@ static NSString *const kRFSidebarButtonID = @"reddit_community__community_drawer
   button.accessibilityCustomActions = [(button.accessibilityCustomActions ?: @[]) arrayByAddingObject:open];
 }
 
+%group RFTopBarHooks
+%hook RFTopAppBarButton
+
+- (void)didMoveToWindow {
+  %orig;
+  RFPrepareSidebarButton((UIView *)self);
+}
+
 %end
 %end
+
+// Without Liquid Glass, the sidebar button is the button Reddit uses everywhere, so only that one is touched.
+%group RFPlainButtonHooks
+%hook RFPlainButton
+
+- (void)didMoveToWindow {
+  %orig;
+  UIView *button = (UIView *)self;
+  if ([button.accessibilityIdentifier isEqualToString:kRFSidebarButtonID]) RFPrepareSidebarButton(button);
+}
+
+%end
+%end
+
+// The "RedditFilter" button on Reddit's Settings screen without Liquid Glass, which would give it a shape: a
+// grey capsule instead of iOS's plain blue text.
+static UIButton *RFSettingsBarButton(UIAction *action) {
+  UIButtonConfiguration *config = [UIButtonConfiguration grayButtonConfiguration];
+  config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+  config.baseForegroundColor = UIColor.labelColor;
+  config.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
+  config.attributedTitle = [[NSAttributedString alloc]
+      initWithString:@"RedditFilter"
+          attributes:@{NSFontAttributeName : [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]}];
+  UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:action];
+  RFFollowRedditTheme(button); // Dark Mode's switch is on this screen
+  return button;
+}
 
 // Adds a "RedditFilter" button to the top bar of Reddit's Settings screen.
 %hook UIViewController
@@ -98,12 +131,19 @@ static NSString *const kRFSidebarButtonID = @"reddit_community__community_drawer
   // Get ready now, as the button is about to be tapped.
   RFWarmIcons();
 
-  UIBarButtonItem *filterButton = [[UIBarButtonItem alloc] initWithTitle:@"RedditFilter"
-                                                                   style:UIBarButtonItemStylePlain
-                                                                  target:self
-                                                                  action:@selector(openRedditFilterFromNav)];
+  UIBarButtonItem *filterButton;
+  if (RFLiquidGlassIsOn()) {
+    filterButton = [[UIBarButtonItem alloc] initWithTitle:@"RedditFilter"
+                                                    style:UIBarButtonItemStylePlain
+                                                   target:self
+                                                   action:@selector(openRedditFilterFromNav)];
+    [filterButton setTitlePositionAdjustment:UIOffsetMake(0, 3.5) forBarMetrics:UIBarMetricsDefault];
+  } else {
+    __weak UIViewController *weakSelf = self;
+    UIAction *open = [UIAction actionWithHandler:^(UIAction *action) { [weakSelf openRedditFilterFromNav]; }];
+    filterButton = [[UIBarButtonItem alloc] initWithCustomView:RFSettingsBarButton(open)];
+  }
   filterButton.tag = 1337;
-  [filterButton setTitlePositionAdjustment:UIOffsetMake(0, 3.5) forBarMetrics:UIBarMetricsDefault];
 
   NSMutableArray *items = [self.navigationItem.rightBarButtonItems mutableCopy] ?: [NSMutableArray array];
   [items insertObject:filterButton atIndex:0];
@@ -126,6 +166,7 @@ static NSString *const kRFSidebarButtonID = @"reddit_community__community_drawer
                                                [weakNavigation dismissViewControllerAnimated:YES completion:nil];
                                              }]];
   navigation.modalPresentationStyle = UIModalPresentationPageSheet;
+  navigation.overrideUserInterfaceStyle = RFRedditStyle(self.view);
   [self presentViewController:navigation animated:YES completion:nil];
 }
 
@@ -135,4 +176,6 @@ static NSString *const kRFSidebarButtonID = @"reddit_community__community_drawer
   %init;
   Class topBarButton = NSClassFromString(@"RPLComponents.RPLTopAppBarButton");
   if (topBarButton) %init(RFTopBarHooks, RFTopAppBarButton = topBarButton);
+  Class plainButton = NSClassFromString(@"RPLComponents.RPLButton");
+  if (plainButton) %init(RFPlainButtonHooks, RFPlainButton = plainButton);
 }

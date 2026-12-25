@@ -1,4 +1,5 @@
 #import "KeywordsViewController.h"
+#import "RedditTheme.h"
 #import "Preferences.h"
 
 NSArray<NSString *> *RFSavedKeywords(void) {
@@ -182,6 +183,7 @@ typedef NS_ENUM(NSInteger, RFKeywordSection) { RFKeywordSectionOptions, RFKeywor
       [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:RFKeywordSectionClear]];
   alert.popoverPresentationController.sourceView = clearCell ?: self.view;
   alert.popoverPresentationController.sourceRect = clearCell ? clearCell.bounds : self.view.bounds;
+  alert.overrideUserInterfaceStyle = RFRedditStyle(self.view);
   [self presentViewController:alert animated:YES completion:nil];
 }
 

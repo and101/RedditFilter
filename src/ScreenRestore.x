@@ -29,6 +29,7 @@
 #import "FeedCache.h"
 #import "FeedPosition.h"
 #import "LiquidGlass.h"
+#import "RedditTheme.h"
 #import "ScreenRestore.h"
 
 typedef NS_ENUM(NSInteger, RFLastClose) {
@@ -1623,6 +1624,9 @@ static UIButtonConfiguration *RFJumpConfiguration(void) {
     config = [UIButtonConfiguration filledButtonConfiguration];
     config.baseBackgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
     config.baseForegroundColor = UIColor.labelColor;
+    // Or its edge can't be seen on a white page.
+    config.background.strokeColor = UIColor.separatorColor;
+    config.background.strokeWidth = 1;
   }
   config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
   config.image = [UIImage systemImageNamed:@"arrow.down"];
@@ -1664,6 +1668,7 @@ static void RFOfferJump(NSInteger tries) {
   [button addTarget:RFJumpButton.class action:@selector(jump:) forControlEvents:UIControlEventTouchUpInside];
   gJumpButton = button;
   UIView *container = post.view;
+  RFFollowRedditTheme(button);
   [container addSubview:button];
   RFSetJumpLook(@"Back to where you were", NO);
   // Above the comment bar, like the system's "new messages" pills.
@@ -1828,6 +1833,7 @@ static void RFShowCover(UIWindow *window) {
   // Taps don't reach the screens changing underneath (only Skip does).
   gCover = [[UIView alloc] initWithFrame:window.bounds];
   gCover.userInteractionEnabled = YES;
+  gCover.overrideUserInterfaceStyle = RFRedditStyleAtLaunch();
   // Plain until it's known to be the same account (the picture is of that account's screen).
   gCover.backgroundColor = UIColor.systemBackgroundColor;
   // Loaded once it's the same account.

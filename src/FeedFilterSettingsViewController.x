@@ -1,6 +1,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import "RedditTheme.h"
 #import "FeedFilterSettingsViewController.h"
 #import "ScreenRestore.h"
 #import "KeywordsViewController.h"
@@ -155,22 +156,6 @@ static const RFToggleRow *RFToggleRowForKey(NSString *key) {
 // Use our own layout: Reddit's legacy toggle cells no longer match its SwiftUI Settings.
 // Modern Settings uses RPL tokens; the old body/meta colours belong to Reddit's legacy UI.
 // Resolve through each view's RUI so light/dark and Reddit's selected theme stay in sync.
-static id RFObjectProperty(id object, NSString *name) {
-  SEL selector = NSSelectorFromString(name);
-  NSMethodSignature *signature = [object methodSignatureForSelector:selector];
-  if (signature.numberOfArguments != 2 || signature.methodReturnType[0] != '@') return nil;
-  return ((id (*)(id, SEL))objc_msgSend)(object, selector);
-}
-
-static UIColor *RFPaletteColor(UIView *view, NSString *token) {
-  id object = view;
-  for (NSString *key in @[@"rui", @"color", @"rpl", @"neutral", token]) {
-    object = RFObjectProperty(object, key);
-    if (!object) return nil;
-  }
-  return [object isKindOfClass:UIColor.class] ? object : nil;
-}
-
 static void RFApplyThemeToken(UIView *view, SEL setter, SEL themeGetter, NSString *token) {
   UIColor *fallback = RFPaletteColor(view, token);
   if (!fallback) {
@@ -357,6 +342,7 @@ static NSString *const kRootCellID = @"RFRootCellID"; // the root page's shorter
                                                                  message:self.infoText
                                                           preferredStyle:UIAlertControllerStyleAlert];
   [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+  alert.overrideUserInterfaceStyle = RFRedditStyle(controller.view);
   [controller presentViewController:alert animated:YES completion:nil];
 }
 - (void)showDisclosure:(BOOL)show {
@@ -1015,6 +1001,7 @@ static void RFShowSafariSetup(UIViewController *controller) {
                                @"or twice to stay on the web until you close that tab."
                 preferredStyle:UIAlertControllerStyleAlert];
   [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+  alert.overrideUserInterfaceStyle = RFRedditStyle(controller.view);
   [controller presentViewController:alert animated:YES completion:nil];
 }
 
@@ -1182,6 +1169,7 @@ static void RFShowRestartAlert(UIViewController *controller, NSString *message) 
                                           message:message
                                    preferredStyle:UIAlertControllerStyleAlert];
   [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+  alert.overrideUserInterfaceStyle = RFRedditStyle(controller.view);
   [controller presentViewController:alert animated:YES completion:nil];
 }
 
@@ -1196,6 +1184,7 @@ static void RFPresentWhenFree(UIViewController *controller, UIViewController *al
     });
     return;
   }
+  alert.overrideUserInterfaceStyle = RFRedditStyle(controller.view);
   [controller presentViewController:alert animated:YES completion:nil];
 }
 
@@ -1419,6 +1408,7 @@ static void RFKeepTableInSheet(UITableView *table) {
   }];
   objc_setAssociatedObject(picker, &kRFBackupPickerKey, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   picker.delegate = delegate;
+  picker.overrideUserInterfaceStyle = RFRedditStyle(self.view);
   [self presentViewController:picker animated:YES completion:nil];
 }
 
@@ -1432,6 +1422,7 @@ static void RFKeepTableInSheet(UITableView *table) {
   }];
   objc_setAssociatedObject(picker, &kRFBackupPickerKey, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   picker.delegate = delegate;
+  picker.overrideUserInterfaceStyle = RFRedditStyle(self.view);
   [self presentViewController:picker animated:YES completion:nil];
 }
 
@@ -1819,6 +1810,7 @@ static void RFKeepTableInSheet(UITableView *table) {
                                                                       applicationActivities:nil];
   share.popoverPresentationController.sourceView = source ?: self.view; // needed on iPad
   share.popoverPresentationController.sourceRect = (source ?: self.view).bounds;
+  share.overrideUserInterfaceStyle = RFRedditStyle(self.view);
   [self presentViewController:share animated:YES completion:nil];
 }
 

@@ -4,6 +4,7 @@
 // Storage), each filter with its count, then Reset. Follows Reddit's theme like the other settings screens.
 
 #import "RFStatsViewController.h"
+#import "RedditTheme.h"
 #import "Preferences.h"
 #import "RFStats.h"
 
@@ -335,6 +336,7 @@ typedef NS_ENUM(NSInteger, RFStatsSection) {
   UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
   sheet.popoverPresentationController.sourceView = cell ?: self.view;
   sheet.popoverPresentationController.sourceRect = cell ? cell.bounds : self.view.bounds;
+  sheet.overrideUserInterfaceStyle = RFRedditStyle(self.view);
   [self presentViewController:sheet animated:YES completion:nil];
 }
 

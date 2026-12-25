@@ -27,6 +27,7 @@ CommunityRecommendationsUnitCell
 # Long pressing the sidebar button opens RedditFilter
 reddit_community__community_drawer__bar_button
 RPLTopAppBarButton
+_TtC13RPLComponents9RPLButton
 CarouselCommunityRecommendationsFeedUnit
 MerchandisingUnitCell
 FeedSurvey
@@ -145,6 +146,9 @@ bodyTextColor
 metaTextColor
 contentStrong
 contentWeak
+# Reddit's Dark Mode settings, for the cover while it launches (RedditTheme.m)
+kAutoThemeEnabledKey
+kUseNightKey
 # Show removed posts and comments (ArchiveRestore.m): how Reddit marks them, and what is put back
 removedByCategory
 isRemoved
