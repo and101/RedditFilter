@@ -66,6 +66,15 @@ int main(void) {
     Check([lists[0][@"node"][@"presentation"] isEqual:@{@"isDefaultPresentation": @NO}], @"Keep the search list itself");
     Check([lists[1] isEqual:searchList[@"data"][@"search"][@"dynamic"][@"components"][@"main"][@"edges"][1]], @"Keep other search lists");
     Check([Filter(searchList, @"SearchDynamic", off) isEqual:searchList], @"Promoted off leaves ads in a search list");
+    // Media viewer's next posts: the ads there are removed from the edges.
+    NSDictionary *mediaAd = @{@"node": @{@"__typename": @"AdPost", @"id": @"t3_ad", @"isHidden": @NO}};
+    NSDictionary *mediaPost = @{@"node": @{@"__typename": @"SubredditPost", @"id": @"t3_p"}};
+    NSDictionary *media = @{@"data": @{@"recommendedMediaFeed": @{@"elements": @{@"edges": @[mediaAd, mediaPost]}}}};
+    NSArray *mediaEdges = Filter(media, @"RecommendedMedia", ads)[@"data"][@"recommendedMediaFeed"][@"elements"][@"edges"];
+    Check(mediaEdges.count == 1 && [mediaEdges[0][@"node"][@"id"] isEqual:@"t3_p"], @"Remove ads from the media viewer's next posts");
+    NSArray *optimizedEdges = Filter(media, @"OptimizedRecommendedMedia", ads)[@"data"][@"recommendedMediaFeed"][@"elements"][@"edges"];
+    Check(optimizedEdges.count == 1, @"Remove ads from the optimized media feed");
+    Check([Filter(media, @"RecommendedMedia", off) isEqual:media], @"Promoted off leaves media feed ads");
 
     // Block trackers.
     NSURL *(^U)(NSString *) = ^(NSString *s) { return [NSURL URLWithString:s]; };

@@ -136,14 +136,17 @@ static void Compare(id before, id after, NSString *path, NSString *key, NSString
     }
     if (list.count != oldList.count) {
       BOOL emptied = !list.count && [EmptiedLists() containsObject:key ?: @""];
-      // Search ads are taken out of their list; nothing else may be.
+      // Only ads may be taken out of a list; nothing else may be.
       NSUInteger ads = 0;
       for (id item in oldList)
         if (AdMarker(Dict(item)) || AdMarker(Dict(Dict(item)[@"node"]))) ads++;
-      BOOL searchAds = [op hasPrefix:@"Search"] && ads && list.count == oldList.count - ads;
+      // Search results and the media viewer's next posts: the ads are taken out of their list.
+      BOOL removesAds = [op hasPrefix:@"Search"] || [op isEqualToString:@"RecommendedMedia"] ||
+                        [op isEqualToString:@"OptimizedRecommendedMedia"];
+      BOOL adsRemoved = removesAds && ads && list.count == oldList.count - ads;
       // Dropped so the app loads Home in a way the filter can see (RFAdLeakExperiments).
       BOOL experiments = [key isEqualToString:@"experimentVariants"] && list.count < oldList.count;
-      if (!emptied && !searchAds && !experiments)
+      if (!emptied && !adsRemoved && !experiments)
         [problems addObject:[NSString stringWithFormat:@"%@: list length %lu -> %lu", path, (unsigned long)oldList.count, (unsigned long)list.count]];
       return;
     }

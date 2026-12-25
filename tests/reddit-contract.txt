@@ -9,6 +9,8 @@ FeedPostDetailsByIds
 PostInfoById
 PostInfoByIdComments
 PdpCommentsAds
+RecommendedMedia
+OptimizedRecommendedMedia
 # Response fields and types
 homeV3
 postsInfoByIds

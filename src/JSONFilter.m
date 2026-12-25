@@ -695,6 +695,36 @@ static BOOL RFDropSearchAds(id object) {
   return changed;
 }
 
+#pragma mark - Media feeds
+
+// The full-screen media viewer's next posts: RecommendedMedia (and its optimized variant), whose list
+// is <feed>.elements.edges. Ads among them are taken out of the list rather than marked hidden: the
+// viewer shows each edge as a page the way it comes and ignores isHidden on an AdPost there.
+static BOOL RFDropMediaFeedAds(NSDictionary *payload, const RFContext *ctx) {
+  BOOL changed = NO;
+  for (id value in payload.allValues) {
+    NSMutableDictionary *feed = RFMutableDict(value);
+    NSMutableDictionary *elements = RFMutableDict(feed[@"elements"]);
+    NSArray *edges = RFArray(elements[@"edges"]);
+    if (!edges) continue;
+    NSMutableArray *kept = [NSMutableArray arrayWithCapacity:edges.count];
+    for (id edge in edges) {
+      NSDictionary *node = RFDict(RFDict(edge)[@"node"]);
+      BOOL ad = [RFString(node[@"__typename"]) isEqualToString:@"AdPost"] || RFDict(node[@"adPayload"]);
+      if (ctx->prefs.promoted && ad) {
+        RFCount(RFStatFeedAds, node);
+        continue;
+      }
+      [kept addObject:edge];
+    }
+    if (kept.count != edges.count) {
+      elements[@"edges"] = kept;
+      changed = YES;
+    }
+  }
+  return changed;
+}
+
 #pragma mark - Filtering whole responses
 
 // Schema-agnostic fallback for operations without a fast path, or when a fast
@@ -921,6 +951,10 @@ static BOOL RFFilterResponse(NSMutableDictionary *json, NSDictionary *payload, N
   if ([op isEqualToString:@"PostInfoById"] || [op isEqualToString:@"PostInfoByIdComments"])
     return RFFilterPostInfo(json, payload, ctx);
   if ([op isEqualToString:@"PdpCommentsAds"]) return RFFilterCommentAds(json, payload, ctx);
+  if ([op isEqualToString:@"RecommendedMedia"] || [op isEqualToString:@"OptimizedRecommendedMedia"]) {
+    BOOL changed = ctx->prefs.promoted && RFDropMediaFeedAds(payload, ctx);
+    return RFFilterGeneric(payload, ctx) || changed;
+  }
   // Search results (SearchDynamic, and any other search operation).
   if ([op hasPrefix:@"Search"]) {
     BOOL changed = ctx->prefs.promoted && RFDropSearchAds(payload);
