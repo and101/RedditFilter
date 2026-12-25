@@ -149,6 +149,10 @@ int main(void) {
               [span[@"newest"] isEqual:@1700438400],
           [NSString stringWithFormat:@"Read a page's posts and the time they span: %@", span]);
     Check(RFArchiveProfilePageSpan(hidden) == nil, @"See no span on a page without posts");
+    NSData *filteredPage = JSON(ProfileAnswer(@[ liveCard(@"t3_new", @"2023-11-20T00:00:00.000000+0000"),
+                                                 @{@"__typename" : @"CellGroup", @"groupId" : @"redditfilter-t3_mid", @"cells" : @[]} ]));
+    Check([RFArchiveProfilePageSpan(filteredPage)[@"posts"] isEqual:([NSSet setWithArray:@[ @"t3_new", @"t3_mid" ]])],
+          @"Count a post the filters hid as on the page");
     NSArray *archived = @[
       @{@"id" : @"newer", @"title" : @"Newer than the page", @"created_utc" : @1700500000, @"subreddit" : @"a"},
       @{@"id" : @"new", @"title" : @"On the page", @"created_utc" : @1700438400},

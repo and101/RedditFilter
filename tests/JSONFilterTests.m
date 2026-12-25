@@ -272,6 +272,33 @@ int main(void) {
     RFSetFilterKeywords(@[]);
     Check([Filter(Feed(keywordCards), @"HomeFeedSdui", keywords) isEqual:Feed(keywordCards)], @"Cleared keywords hide nothing");
 
+    // Swiping sideways on a post page goes through the feed's posts by ID, hidden ones too if they keep theirs.
+    RFSetFilterKeywords(@[@"tesla"]);
+    NSDictionary *(^namedCard)(NSString *, id, id) = ^NSDictionary *(NSString *name, id cell, id payload) {
+      return @{@"__typename": @"CellGroup", @"id": [@"card-" stringByAppendingString:name], @"groupId": name, @"adPayload": payload, @"cells": @[cell]};
+    };
+    NSDictionary *title = @{@"__typename": @"TitleCell", @"title": @"Hello"};
+    NSDictionary *swiped = Feed(@[
+      namedCard(@"t3_ad", title, @{@"isBlankAd": @NO}),
+      namedCard(@"t3_nsfw", @{@"__typename": @"IndicatorsCell", @"indicators": @[@"NSFW"]}, NSNull.null),
+      namedCard(@"t3_word", @{@"__typename": @"TitleCell", @"title": @"My Tesla"}, NSNull.null),
+      namedCard(@"t3_kept", title, NSNull.null),
+    ]);
+    RFPrefs hiding = {.promoted = YES, .nsfw = YES, .keywords = YES};
+    for (NSString *op in @[@"HomeFeedSdui", @"SubredditFeedSdui"]) {
+      NSArray *edges = Filter(swiped, op, hiding)[@"data"][@"homeV3"][@"elements"][@"edges"];
+      Check(edges.count == 4, @"Keep hidden cards' places");
+      for (NSUInteger i = 0; i < 3; i++) {
+        NSDictionary *card = edges[i][@"node"], *original = [swiped valueForKeyPath:@"data.homeV3.elements.edges"][i][@"node"];
+        Check([card[@"cells"] count] == 0 && [card[@"adPayload"] isEqual:NSNull.null], @"Empty a hidden card");
+        Check([card[@"id"] isEqual:[@"redditfilter-" stringByAppendingString:original[@"id"]]] &&
+                  [card[@"groupId"] isEqual:[@"redditfilter-" stringByAppendingString:original[@"groupId"]]],
+              @"Leave no post ID on a hidden card");
+      }
+      Check([edges[3] isEqual:[swiped valueForKeyPath:@"data.homeV3.elements.edges"][3]], @"Leave a shown card's IDs alone");
+    }
+    RFSetFilterKeywords(@[]);
+
     NSDictionary *extras = Post(@{@"detailComponents": @{@"components": @{@"edges": @[
       @{@"node": @{@"__typename": @"RelatedAnswersFeedUnit"}},
       @{@"node": @{@"__typename": @"PostContent"}},
@@ -550,7 +577,13 @@ int main(void) {
     NSDictionary *checked = [NSJSONSerialization JSONObjectWithData:RFFeedHidingFullTextMatches(Data(bodyFeed), Data(details), keywords) options:0 error:NULL];
     NSArray *checkedEdges = checked[@"data"][@"homeV3"][@"elements"][@"edges"];
     Check([checkedEdges[0][@"node"][@"cells"] count] == 0, @"Hide posts with a keyword further down their text");
+    Check([checkedEdges[0][@"node"][@"id"] isEqual:[@"redditfilter-" stringByAppendingString:CardId(@"t3_a")]], @"Leave no post ID on those either");
     Check([checkedEdges[1][@"node"][@"cells"] count] == 1, @"Keep posts without keywords in their full text");
+    NSArray *detailRows = details[@"data"][@"postsInfoByIds"];
+    NSDictionary *twice = @{@"data": @{@"postsInfoByIds": @[ detailRows[0], detailRows[0] ]}};
+    NSDictionary *checkedTwice = [NSJSONSerialization JSONObjectWithData:RFFeedHidingFullTextMatches(Data(bodyFeed), Data(twice), keywords) options:0 error:NULL];
+    Check([[checkedTwice valueForKeyPath:@"data.homeV3.elements.edges"][0][@"node"][@"id"] isEqual:checkedEdges[0][@"node"][@"id"]],
+          @"Change a hidden card's ID only once");
     NSDictionary *previews = Feed(@[
       @{@"__typename": @"PostPreviewComponent", @"id": @"t3_e", @"post": @{@"title": @"Hi", @"content": @{@"markdown": @"...a tesla"}}},
       @{@"__typename": @"PostPreviewComponent", @"id": @"t3_f", @"post": @{@"title": @"Hi", @"content": NSNull.null}},

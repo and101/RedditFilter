@@ -174,7 +174,14 @@ static void Compare(id before, id after, NSString *path, NSString *key, NSString
     [problems addObject:[path stringByAppendingString:@": an object is gone"]];
     return;
   }
+  // A card the filter hid: emptied, with IDs that aren't a post's. With a post's ID, swiping sideways on a
+  // post page would still open it. (An ad already emptied counts too: captures can come from a filtered app.)
+  BOOL hidCard = [Type(dict) isEqualToString:@"CellGroup"] && IsHiddenAd(dict) && (!IsHiddenAd(oldDict) || (AdMarker(oldDict) && !AdMarker(dict)));
+  for (NSString *name in hidCard ? @[ @"id", @"groupId" ] : @[])
+    if ([oldDict[name] isKindOfClass:NSString.class] && [dict[name] isEqual:oldDict[name]])
+      [problems addObject:[NSString stringWithFormat:@"%@.%@: a hidden card still has its post's ID", path, name]];
   for (NSString *name in oldDict) {
+    if (hidCard && [name isEqualToString:@"adPayload"] && dict[name] == NSNull.null) continue;
     if (!dict[name]) [problems addObject:[NSString stringWithFormat:@"%@.%@: field removed", path, name]];
     else Compare(oldDict[name], dict[name], [NSString stringWithFormat:@"%@.%@", path, name], name, op, problems);
   }

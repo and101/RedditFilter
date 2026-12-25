@@ -6,6 +6,7 @@
 
 #import "ArchiveProfiles.h"
 #import "ArchiveRestore.h"
+#import "JSONFilter.h"
 
 static NSString *const kRFArchiveCursorPrefix = @"RedditFilterArchive:";
 static NSString *const kRFRecoverCursorPrefix = @"RedditFilterRecover:";
@@ -408,6 +409,8 @@ static NSString *RFCardPost(id edge, double *time) {
   NSDictionary *node = [edge isKindOfClass:NSDictionary.class] ? edge[@"node"] : nil;
   if (![node isKindOfClass:NSDictionary.class] || ![node[@"__typename"] isEqual:@"CellGroup"]) return nil;
   NSString *name = RFString(node[@"groupId"]);
+  // A post the filters hid is still on the page, so it isn't looked for in the archive.
+  if ([name hasPrefix:kRFHiddenCardPrefix]) name = [name substringFromIndex:kRFHiddenCardPrefix.length];
   if (![name hasPrefix:@"t3_"]) return nil;
   if (time) {
     *time = 0;

@@ -35,6 +35,9 @@ typedef struct {
   BOOL noTranslations; // ask Reddit not to machine-translate posts and comments (not a filter)
 } RFPrefs;
 
+// What the IDs of hidden feed cards start with. The card's own ID follows.
+#define kRFHiddenCardPrefix @"redditfilter-"
+
 #ifdef __cplusplus
 extern "C" {
 #endif

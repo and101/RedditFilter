@@ -273,6 +273,17 @@ static BOOL RFIsArchivedPostComment(NSDictionary *comment) {
          [RFString(RFDict(comment[@"authorFlair"])[@"text"]) isEqualToString:@"Recovered"];
 }
 
+// Hides a post's feed card by emptying it: a card without cells takes no space. Its IDs are changed too, so
+// they're no longer a post's. The app keeps a list of the feed's posts, and swiping sideways on a post page
+// opens the next one on it, so an ad or hidden post that kept its ID would still come up there.
+static void RFHideCard(NSMutableDictionary *card) {
+  for (NSString *key in @[ @"id", @"groupId" ])
+    if (RFString(card[key]) && ![card[key] hasPrefix:kRFHiddenCardPrefix]) // hidden already: leave its IDs
+      card[key] = [kRFHiddenCardPrefix stringByAppendingString:card[key]];
+  card[@"cells"] = @[];
+  if (card[@"adPayload"]) card[@"adPayload"] = NSNull.null; // as on any other post's card
+}
+
 static BOOL RFFilterNode(id object, const RFContext *ctx) {
   NSMutableDictionary *node = RFMutableDict(object);
   NSString *type = RFString(node[@"__typename"]);
@@ -320,13 +331,13 @@ static BOOL RFFilterNode(id object, const RFContext *ctx) {
   // Promoted: ads carry an adPayload. Emptying the cells hides the whole post.
   if (p.promoted && RFDict(node[@"adPayload"])) {
     RFCount(RFStatFeedAds, node);
-    node[@"cells"] = @[];
+    RFHideCard(node);
     return YES;
   }
 
   if (ctx->keywords && RFMatchesKeywords(RFArray(node[@"cells"]), ctx->keywords)) {
     RFCount(RFStatKeywordPosts, node);
-    node[@"cells"] = @[];
+    RFHideCard(node);
     return YES;
   }
 
@@ -338,7 +349,7 @@ static BOOL RFFilterNode(id object, const RFContext *ctx) {
     for (id cell in RFArray(node[@"cells"])) {
       if (!RFHasNSFWIndicator(cell)) continue;
       RFCount(RFStatNSFW, node);
-      node[@"cells"] = @[];
+      RFHideCard(node);
       return YES;
     }
   }
@@ -462,7 +473,7 @@ static NSArray<NSString *> *RFCardFields(NSArray *edges) {
 // hidden post. Removing the element, or emptying it in place, can stop the feed loading more posts.
 // `fields`: a real card's fields (each left null), or nil for the known ones.
 static NSDictionary *RFEmptyCard(NSDictionary *element, NSArray<NSString *> *fields) {
-  NSString *identifier = [@"redditfilter-" stringByAppendingString:RFString(element[@"id"]) ?: @"video_in_feed_unit"];
+  NSString *identifier = [kRFHiddenCardPrefix stringByAppendingString:RFString(element[@"id"]) ?: @"video_in_feed_unit"];
   NSMutableDictionary *card = [NSMutableDictionary dictionary];
   for (NSString *field in fields ?: @[ @"adPayload", @"recommendationContext", @"aiDisclosure" ]) card[field] = NSNull.null;
   [card addEntriesFromDictionary:@{
@@ -1266,7 +1277,7 @@ NSData *RFFeedHidingFullTextMatches(NSData *feedData, NSData *detailsData, RFPre
     if (!matching) continue;
     if (!(keywords && RFContentMatchesKeywords(post, keywords)) && !RFPostMatchesRules(post, rules)) continue;
     RFCount(RFStatKeywordPosts, post);
-    for (NSMutableDictionary *card in matching) card[@"cells"] = @[];
+    for (NSMutableDictionary *card in matching) RFHideCard(card);
     changed = YES;
   }
   return changed ? [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL] : nil;
