@@ -181,5 +181,6 @@ RedditFilter is based on the original by [level3tjg](https://github.com/level3tj
 
 - [dukevin](https://github.com/dukevin) added Safari for article links ([#1](https://github.com/and101/RedditFilter/pull/1)).
 - [Vinceundco](https://github.com/Vinceundco) added the classic comment viewer, Translations and side menu settings, hid related posts and fixed RedGIFs bugs ([#2](https://github.com/and101/RedditFilter/pull/2), [#5](https://github.com/and101/RedditFilter/pull/5), [#6](https://github.com/and101/RedditFilter/pull/6), [#7](https://github.com/and101/RedditFilter/pull/7), [#8](https://github.com/and101/RedditFilter/pull/8)).
+- [kaiffeetasse](https://github.com/kaiffeetasse) reported the ads that opened when swiping between posts ([#12](https://github.com/and101/RedditFilter/issues/12)) and added a safeguard against ads in the full-screen viewer ([#13](https://github.com/and101/RedditFilter/pull/13)).
 
 The sideloaded app also includes a modified [RedditSideloadFix](https://github.com/level3tjg/RedditSideloadFix) by level3tjg (MIT) and [fishhook](https://github.com/facebook/fishhook) (BSD).
