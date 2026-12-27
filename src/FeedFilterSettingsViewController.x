@@ -594,6 +594,7 @@ typedef NS_ENUM(NSInteger, RFSection) {
   RFSectionExperimental, RFSectionRestoreOptions, RFSectionPrivacy, RFSectionHome, RFSectionPostSwipe,
   RFSectionSwipeHaptics, RFSectionFilterChecks, RFSectionAppChecks, RFSectionResetChecks, RFSectionArchive,
   RFSectionExperimentalPages, RFSectionMediaSwipe, RFSectionSideMenu, RFSectionRedgifsToday,
+  RFSectionContributors,
 };
 
 // The IPA includes the Safari extension unless it was built without it.
@@ -663,7 +664,7 @@ static NSArray<NSNumber *> *RFSections(id settings) {
       return RFDiagnosticsEnabled()
                  ? @[@(RFSectionDebug), @(RFSectionFilterChecks), @(RFSectionAppChecks), @(RFSectionResetChecks)]
                  : @[@(RFSectionDebug)];
-    case RFPageAbout: return @[@(RFSectionAbout)];
+    case RFPageAbout: return @[@(RFSectionAbout), @(RFSectionContributors)];
     case RFPagePrivacy: return @[@(RFSectionPrivacy)];
     case RFPageRoot:
       return @[@(RFSectionStats), @(RFSectionRootFilters), @(RFSectionDisplay), @(RFSectionExperimental), @(RFSectionMore)];
@@ -730,6 +731,7 @@ static NSString *RFHeaderText(id settings, NSInteger section) {
     case RFSectionRedgifsToday: return @"TODAY";
     case RFSectionFilterChecks: return @"FILTER CHECKS";
     case RFSectionAppChecks: return @"APP CHECKS";
+    case RFSectionContributors: return @"CONTRIBUTORS";
     default: return nil;
   }
   return nil;
@@ -812,7 +814,7 @@ static NSString *RFFooterText(id settings, NSInteger section) {
     case RFSectionResetChecks:
       return @"Use Reddit for a minute, then share the report. Nothing leaves your device unless you copy or share "
              @"it. Results are cleared when Reddit closes or you turn off \"Diagnostics\".";
-    case RFSectionAbout: return @"Based on original work by level3tjg and NicholasBly.";
+    case RFSectionContributors: return @"Based on original work by level3tjg and NicholasBly.";
     default: return nil;
   }
 }
@@ -842,6 +844,11 @@ static const RFAboutRow kAboutRows[] = {
     {@"and101", @"Developer", @"https://github.com/and101", @"rpl3/user,rpl3/profile", @"person.crop.circle"},
 };
 static const NSInteger kAboutRowCount = sizeof(kAboutRows) / sizeof(kAboutRows[0]);
+
+// People whose work is in RedditFilter, in alphabetical order. Keep in step with Credits in the README.
+// Each name is a GitHub username, and its row opens that profile.
+static NSString *const kContributors[] = {@"dukevin", @"kaiffeetasse", @"Vinceundco"};
+static const NSInteger kContributorCount = sizeof(kContributors) / sizeof(kContributors[0]);
 
 static NSInteger RFAboutLinkIndex(NSInteger row) {
   return row < kAboutUpdateRow ? row : row == kAboutUpdateRow ? -1 : row - 1;
@@ -945,6 +952,10 @@ static UITableViewCell *RFAboutCell(UITableView *tableView, NSInteger index) {
   if (index < 0 || index >= kAboutRowCount) return RFLinkCell(tableView, nil, nil, nil, nil);
   const RFAboutRow *row = &kAboutRows[index];
   return RFLinkCell(tableView, row->title, row->subtitle ?: RFVersionText(), row->icons, row->symbol);
+}
+
+static UITableViewCell *RFContributorCell(UITableView *tableView, NSInteger index) {
+  return RFLinkCell(tableView, kContributors[index], nil, @"rpl3/user,rpl3/profile", @"person.crop.circle");
 }
 
 static UITableViewCell *RFKeywordsCell(UITableView *tableView) {
@@ -1516,6 +1527,7 @@ static void RFKeepTableInSheet(UITableView *table) {
     case RFSectionAppChecks: return RFSectionChecks(self, kind).count + 1;
     case RFSectionResetChecks: return 1;
     case RFSectionAbout: return kAboutRowCount + 1;
+    case RFSectionContributors: return kContributorCount;
     default: return 0;
   }
 }
@@ -1524,6 +1536,7 @@ static void RFKeepTableInSheet(UITableView *table) {
   RFSection section = RFSectionAt(self, indexPath.section);
   NSInteger tag = RFToggleTagAt(self, indexPath);
   if (section == RFSectionAbout && tag < 0) return RFAboutCell(tableView, RFAboutLinkIndex(indexPath.row));
+  if (section == RFSectionContributors) return RFContributorCell(tableView, indexPath.row);
   RFPage destination = RFDestination(self, indexPath);
   if (destination != RFPageRoot) {
     NSString *subtitle = nil, *icon = nil, *symbol = nil;
@@ -1744,6 +1757,11 @@ static void RFKeepTableInSheet(UITableView *table) {
   if (RFSectionAt(self, indexPath.section) == RFSectionBackup) {
     if (indexPath.row == 0) [self rfExportSettings];
     else if (indexPath.row == 1) [self rfImportSettings];
+    return;
+  }
+  if (section == RFSectionContributors) {
+    NSString *profile = [@"https://github.com/" stringByAppendingString:kContributors[indexPath.row]];
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:profile] options:@{} completionHandler:nil];
     return;
   }
   if (RFSectionAt(self, indexPath.section) != RFSectionAbout) return;
