@@ -189,6 +189,8 @@ _TtC10MainTabBar24MainTabBarControllerImpl
 # Liquid Glass off (LiquidGlass.m): Reddit's own checks, which pick its bars' layout
 $sSo8NSBundleC16RedditFoundationE20isLiquidGlassEnabledSbvg
 $s16RedditFoundation22LiquidGlassEnvironmentV7currentACvgZ
+# The tab bar stays hidden with Liquid Glass off (LiquidGlass.m): how post pages ask for that
+prefersTabBarHidden
 # Translations off (Tweak.xm): the header that asks for machine-translated posts and comments
 X-Reddit-Translations
 # Side menu sections hidden (SideMenuSections.x): the sections' type (matched whatever module it's in) and

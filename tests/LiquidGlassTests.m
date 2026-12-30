@@ -21,6 +21,53 @@ static RFForcedSemantics Forced(void) {
   return forced;
 }
 
+// Reddit's screens: a post says it wants the tab bar hidden, the media viewer is known by its class.
+@interface RFTestPost : UIViewController
+@property(nonatomic) BOOL prefersTabBarHidden;
+@end
+@implementation RFTestPost
+@end
+__attribute__((objc_runtime_name("_TtGC14RedditSliceKit24RedditBaseViewControllerC18Video_FBP_Internal16FBPListViewModel_")))
+@interface RFTestViewer : UIViewController
+@end
+@implementation RFTestViewer
+@end
+
+// Whether the bar is still hidden once Reddit has hidden it, then shown it again, with this screen on top.
+static BOOL StaysHidden(UITabBarController *tabs, UIViewController *screen) {
+  UINavigationController *navigation = tabs.viewControllers[0];
+  UIViewController *feed = navigation.viewControllers[0];
+  navigation.viewControllers = screen ? @[ feed, screen ] : @[ feed ];
+  tabs.tabBar.hidden = YES;
+  tabs.tabBar.hidden = NO;
+  BOOL hidden = tabs.tabBar.hidden;
+  navigation.viewControllers = @[ feed ];
+  tabs.tabBar.hidden = NO;
+  Check(!tabs.tabBar.hidden, @"the tab bar comes back on the feed");
+  return hidden;
+}
+
+static void CheckTabBar(BOOL off) {
+  UITabBarController *tabs = [UITabBarController new];
+  UINavigationController *home = [[UINavigationController alloc] initWithRootViewController:[UIViewController new]];
+  tabs.viewControllers = @[ home, [UINavigationController new] ];
+  RFTestPost *post = [RFTestPost new];
+  post.prefersTabBarHidden = YES;
+  Check(StaysHidden(tabs, post) == off, @"the tab bar stays hidden on a post only with glass off");
+  Check(StaysHidden(tabs, [RFTestViewer new]) == off, @"the same in the media viewer");
+  Check(!StaysHidden(tabs, [RFTestPost new]), @"it shows on a screen that doesn't want it hidden");
+  Check(!StaysHidden(tabs, [UIViewController new]) && !StaysHidden(tabs, nil), @"it shows on other screens");
+  home.viewControllers = @[ home.viewControllers[0], post ];
+  tabs.tabBar.hidden = YES;
+  tabs.selectedIndex = 1;
+  tabs.tabBar.hidden = NO;
+  Check(!tabs.tabBar.hidden, @"it shows on another tab");
+  UITabBar *alone = [UITabBar new];
+  alone.hidden = YES;
+  alone.hidden = NO;
+  Check(!alone.hidden, @"other tab bars are left alone");
+}
+
 int main(int argc, char **argv) {
   @autoreleasepool {
     NSString *mode = argc > 1 ? @(argv[1]) : @"";
@@ -52,6 +99,8 @@ int main(int argc, char **argv) {
     Check(RedditGlassEnvironment() == (off ? 0x100 : 0x101), @"Reddit's second check matches iOS, and keeps the iPad part");
     if (![mode isEqualToString:@"late"]) Check(swiftUI() == !off, @"SwiftUI's design");
 #endif
+
+    CheckTabBar(off);
 
     // Apple's key, for iOS 26.
     NSString *version = NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"];

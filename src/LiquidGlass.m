@@ -12,8 +12,10 @@
 // against glass, so iOS's design and Reddit's layout always match.
 
 #import "LiquidGlass.h"
+#import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #import <string.h>
 #import "../RedditSideloadFix/fishhook/fishhook.h"
@@ -137,6 +139,37 @@ static void RFDecideWithoutGlass(void) {
   if (force) setForced(&before);
 }
 
+#pragma mark - Reddit's tab bar
+
+// Reddit hides its tab bar as it opens a post or the full-screen media viewer. Without glass, Home also plays
+// its "show the bars" animation as it goes off screen, which ends just after that and puts the bar back, over
+// the buttons at the bottom (issue #15). So the bar stays hidden while a screen that wants it hidden is on top.
+static BOOL RFWantsTabBarHidden(UIViewController *screen) {
+  // Post pages say so themselves.
+  SEL prefers = NSSelectorFromString(@"prefersTabBarHidden");
+  if ([screen respondsToSelector:prefers] && ((BOOL (*)(id, SEL))objc_msgSend)(screen, prefers)) return YES;
+  // The media viewer doesn't.
+  return [NSStringFromClass(screen.class) containsString:@"FBPListViewModel"];
+}
+
+static void (*gSetTabBarHidden)(UITabBar *, SEL, BOOL);
+static void RFSetTabBarHidden(UITabBar *self, SEL cmd, BOOL hidden) {
+  id tabs = self.delegate;
+  if (!hidden && self.hidden && [tabs isKindOfClass:UITabBarController.class]) {
+    UIViewController *screen = ((UITabBarController *)tabs).selectedViewController;
+    if ([screen isKindOfClass:UINavigationController.class]) screen = ((UINavigationController *)screen).topViewController;
+    if (RFWantsTabBarHidden(screen)) return;
+  }
+  gSetTabBarHidden(self, cmd, hidden);
+}
+
+static void RFKeepTabBarHidden(void) {
+  Method setHidden = class_getInstanceMethod(UITabBar.class, @selector(setHidden:));
+  gSetTabBarHidden = (void (*)(UITabBar *, SEL, BOOL))method_getImplementation(setHidden);
+  // Replaced on UITabBar only, even if the method is UIView's.
+  class_replaceMethod(UITabBar.class, @selector(setHidden:), (IMP)RFSetTabBarHidden, method_getTypeEncoding(setHidden));
+}
+
 void RFTurnOffLiquidGlass(void) {
   if (@available(iOS 26.0, *)) {
     if (!RFHookRedditsChecks()) return;
@@ -147,5 +180,6 @@ void RFTurnOffLiquidGlass(void) {
     RFDecideWithoutGlass();
     // Still on if something asked before this.
     gGlassOff = !RFLiquidGlassIsOn();
+    if (gGlassOff) RFKeepTabBarHidden();
   }
 }
