@@ -532,6 +532,23 @@ static BOOL RFFilterEdges(NSArray *edges, const RFContext *ctx) {
       changed = YES;
       continue;
     }
+    // Promoted cards are swapped for an empty card with a redditfilter- id, not just emptied in place:
+    // the pager between posts takes every edge's id (CellGroup ids are base64 of the post's t3_ id), so
+    // an ad whose cells are gone still shows up when swiping on. RFEmptyCard's id decodes to no post.
+    NSDictionary *edgeNode = RFDict(wrapper[@"node"]);
+    NSString *edgeType = RFString(edgeNode[@"__typename"]);
+    if (wrapper && !videos && !extra && !emptied && ctx->prefs.promoted && edgeNode &&
+        ([edgeType isEqualToString:@"AdPost"] ||
+         ([edgeType isEqualToString:@"CellGroup"] && RFDict(edgeNode[@"adPayload"])))) {
+      RFCount(RFStatFeedAds, edgeNode);
+      if (!fieldsRead) {
+        fields = RFCardFields(edges);
+        fieldsRead = YES;
+      }
+      wrapper[@"node"] = RFEmptyCard(edgeNode, fields);
+      changed = YES;
+      continue;
+    }
     changed |= RFFilterNode(RFDict(edge)[@"node"], ctx);
     changed |= RFFilterUnitPosts(RFDict(edge)[@"node"], ctx);
   }
